@@ -1,5 +1,29 @@
 # Traffic safety system
 
+## Advanced feature suite
+
+The project includes local prototype implementations for:
+
+- rule-based citizen voice-style assistant
+- explainable violation notices with fine, section and evidence-quality output
+- duplicate challan prevention within a configurable time window
+- offline challan queue and local synchronization status
+- citizen appeal submission, evidence upload and operator review
+- corridor risk scoring from existing violation records
+- citizen safety reports and local SOS records
+- privacy-aware evidence snapshots with detected face blurring
+- evidence-access audit logging
+- model-quality accuracy, confidence and lighting-condition event tracking
+- existing CSV and operator exports for challan records
+
+The REST endpoints are grouped under `/api/assistant`, `/api/violation`,
+`/api/violations`, `/api/challans`, `/api/appeals`, `/api/risk_summary`,
+`/api/model_quality`, and `/api/privacy`. They use the existing bearer-token
+authentication and are available with a local-only demo configuration.
+These features remain prototypes: they do not send real challans, contact
+government systems or emergency services, or provide legally validated
+accident predictions.
+
 ## Open this project in VS Code
 
 Open `C:\project\CAPSTONE PROJECT` as the workspace folder. The workspace should

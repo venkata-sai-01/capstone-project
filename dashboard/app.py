@@ -48,6 +48,7 @@ DATABASE_URL = load_database_url()
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 from src.auth import AuthenticationConfigurationError, authenticate_token
+from src.services.advanced_features import advanced_features
 
 
 def postgres_connection_options() -> dict[str, Any]:
@@ -345,6 +346,130 @@ def render_blockchain() -> None:
     )
 
 
+def render_advanced_features() -> None:
+    st.header("Advanced traffic intelligence")
+    tab_voice, tab_appeals, tab_queue, tab_duplicate, tab_risk, tab_quality, tab_privacy = (
+        st.tabs(
+            [
+                "Citizen assistant",
+                "Violation appeals",
+                "Offline challans",
+                "Duplicate prevention",
+                "Risk summary",
+                "Model quality",
+                "Privacy audit",
+            ]
+        )
+    )
+
+    with tab_voice:
+        question = st.text_input("Ask a local traffic safety question")
+        if question:
+            st.info(advanced_features.assistant_answer(question)["answer"])
+
+        violation = st.text_input("Violation type", value="No helmet")
+        plate = st.text_input("License plate", value="AP 16 BX 1234")
+        confidence = st.slider("Detection confidence", 0.0, 1.0, 0.82)
+        explanation = advanced_features.explain_violation(
+            violation,
+            plate,
+            confidence,
+        )
+        st.subheader("Violation explanation")
+        st.write(explanation)
+
+    with tab_appeals:
+        st.subheader("Submit appeal")
+        challan = st.text_input("Challan number")
+        appeal_plate = st.text_input("Appeal vehicle plate")
+        reason = st.text_area("Appeal reason")
+        evidence = st.text_input("Fresh evidence path")
+        if st.button("Submit appeal"):
+            if challan and appeal_plate and reason:
+                st.success(str(advanced_features.submit_appeal(
+                    challan,
+                    appeal_plate,
+                    reason,
+                    evidence or None,
+                )))
+            else:
+                st.warning("Challan number, plate and reason are required.")
+
+        appeals = advanced_features.list_appeals()
+        st.subheader("Appeal review queue")
+        show_records(
+            ["appeal_id", "challan_no", "plate", "reason", "status", "created_at"],
+            appeals,
+            "No appeals have been submitted.",
+            "Violation appeals",
+        )
+
+    with tab_queue:
+        st.subheader("Offline challan queue")
+        st.write(advanced_features.list_offline_queue())
+        if st.button("Queue demo challan"):
+            st.success(str(advanced_features.enqueue_offline_challan({
+                "challan_no": "DEMO-OFFLINE",
+                "status": "pending_network",
+            })))
+        if st.button("Synchronize queued challans"):
+            st.success(str(advanced_features.sync_offline_queue()))
+
+    with tab_duplicate:
+        st.subheader("Duplicate violation check")
+        duplicate_plate = st.text_input("Plate to check", value="AP16BX1234")
+        duplicate_type = st.text_input("Violation", value="no helmet")
+        duplicate_challan = st.text_input("Challan number", value="ECHALLAN-DEMO")
+        if st.button("Check for duplicate"):
+            st.json(advanced_features.is_duplicate(
+                duplicate_plate,
+                duplicate_type,
+                duplicate_challan,
+            ))
+
+    with tab_risk:
+        try:
+            _, violation_rows, _ = read_violations()
+        except (FileNotFoundError, RuntimeError) as exc:
+            st.error(str(exc))
+            violation_rows = []
+        risk = advanced_features.risk_summary(violation_rows)
+        st.metric("Corridor risk score", f"{risk['risk_score']}/100")
+        st.write(risk)
+
+    with tab_quality:
+        summary = advanced_features.model_quality_summary()
+        quality_columns = st.columns(3)
+        quality_columns[0].metric("Accuracy", f"{summary['accuracy']}%")
+        quality_columns[1].metric("Average confidence", f"{summary['average_confidence']:.2f}")
+        quality_columns[2].metric("Evaluated events", summary["total_events"])
+        with st.expander("Record model-quality result"):
+            camera = st.text_input("Camera", value="Camera 1")
+            lighting = st.selectbox("Lighting", ["day", "night", "rain", "fog"])
+            actual = st.selectbox("Actual outcome", ["violation", "no_violation"])
+            predicted = st.selectbox("Predicted outcome", ["violation", "no_violation"])
+            confidence = st.slider("Model confidence", 0.0, 1.0, 0.75, key="quality_conf")
+            if st.button("Record result"):
+                st.success(str(advanced_features.record_model_quality(
+                    camera,
+                    lighting,
+                    actual,
+                    predicted,
+                    confidence,
+                )))
+
+    with tab_privacy:
+        st.subheader("Evidence privacy")
+        st.caption(
+            "Evidence snapshots are returned with detected faces blurred and each access is logged."
+        )
+        st.dataframe(
+            advanced_features.evidence_accesses(),
+            hide_index=True,
+            width="stretch",
+        )
+
+
 def main() -> None:
     st.set_page_config(page_title="Traffic safety dashboard", layout="wide")
     st.title("Traffic safety dashboard")
@@ -372,6 +497,7 @@ def main() -> None:
             "Citizen safety",
             "Highway telemetry",
             "Local hash-linked ledger",
+            "Advanced feature suite",
         ],
     )
 
@@ -382,6 +508,7 @@ def main() -> None:
         "Citizen safety": render_citizen_safety,
         "Highway telemetry": render_telemetry,
         "Local hash-linked ledger": render_blockchain,
+        "Advanced feature suite": render_advanced_features,
     }
     renderers[page]()
     st.sidebar.caption(

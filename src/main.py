@@ -83,6 +83,7 @@ if __package__:
         ap_rto_gateway, vahan_db, timeseries_logger, acoustic_radar, hsrp_engine,
         evpp_engine, weather_engine, emission_auditor,
     )
+    from src.services.advanced_features import advanced_features
     from src.web.pages import build_api_interface_page, build_dashboard_page
 else:
     from config import (
@@ -109,6 +110,7 @@ else:
         ap_rto_gateway, vahan_db, timeseries_logger, acoustic_radar, hsrp_engine,
         evpp_engine, weather_engine, emission_auditor,
     )
+    from services.advanced_features import advanced_features
     from web.pages import build_api_interface_page, build_dashboard_page
 
 
@@ -569,7 +571,42 @@ async def view_snapshot(file: str):
     clean_filename = os.path.basename(file)
     file_path = os.path.join(EVIDENCE_DIR, clean_filename)
     if os.path.exists(file_path):
-        return FileResponse(file_path, media_type="image/jpeg")
+        image = cv2.imread(file_path)
+        if image is None:
+            raise HTTPException(status_code=500, detail="Evidence image could not be decoded.")
+
+        cv2_data = getattr(cv2, "data", None)
+        cascade_directory = getattr(cv2_data, "haarcascades", None)
+        cascade_constructor = getattr(cv2, "CascadeClassifier", None)
+        cascade_path = (
+            os.path.join(cascade_directory, "haarcascade_frontalface_default.xml")
+            if cascade_directory
+            else ""
+        )
+        if callable(cascade_constructor) and cascade_path and os.path.isfile(cascade_path):
+            face_cascade = cascade_constructor(cascade_path)
+            detect_faces = getattr(face_cascade, "detectMultiScale", None)
+            if callable(detect_faces):
+                gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+                faces: Any = detect_faces(gray, 1.1, 5, minSize=(24, 24))
+                for x, y, w, h in faces:
+                    region = image[y:y + h, x:x + w]
+                    if region.size:
+                        image[y:y + h, x:x + w] = cv2.GaussianBlur(region, (51, 51), 30)
+            else:
+                image = cv2.GaussianBlur(image, (51, 51), 30)
+        else:
+            image = cv2.GaussianBlur(image, (51, 51), 30)
+
+        success, encoded = cv2.imencode(".jpg", image)
+        if not success:
+            raise HTTPException(status_code=500, detail="Evidence image could not be encoded.")
+        advanced_features.log_evidence_access(clean_filename, "authenticated", "view")
+        return Response(
+            content=encoded.tobytes(),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "no-store"},
+        )
     return Response(content="Evidence file not found", status_code=404)
 
 
@@ -674,6 +711,152 @@ async def api_weather_advisory():
 @app.get("/api/carbon_audit")
 async def api_carbon_audit():
     return JSONResponse(emission_auditor.get_corridor_emission_summary())
+
+
+# --- Advanced Feature Suite ---
+
+@app.get("/api/assistant")
+async def api_voice_assistant(question: str = ""):
+    return JSONResponse(advanced_features.assistant_answer(question))
+
+
+@app.get("/api/violation/explanation")
+async def api_violation_explanation(
+    violation_type: str,
+    plate: str = "",
+    confidence: float = 0.0,
+):
+    return JSONResponse(
+        advanced_features.explain_violation(
+            violation_type=violation_type,
+            plate=plate,
+            confidence=confidence,
+        )
+    )
+
+
+@app.post("/api/violations/duplicate_check")
+async def api_duplicate_violation(request: Request):
+    data = await request.json()
+    return JSONResponse(
+        advanced_features.is_duplicate(
+            plate=str(data.get("plate", "")),
+            violation_type=str(data.get("violation_type", "")),
+            challan_no=str(data.get("challan_no", "")),
+            window_minutes=int(data.get("window_minutes", 10)),
+        )
+    )
+
+
+@app.post("/api/challans/offline_queue")
+async def api_queue_offline_challan(request: Request):
+    data = await request.json()
+    return JSONResponse(advanced_features.enqueue_offline_challan(data))
+
+
+@app.get("/api/challans/offline_queue")
+async def api_list_offline_challans():
+    return JSONResponse({"items": advanced_features.list_offline_queue()})
+
+
+@app.post("/api/challans/offline_queue/sync")
+async def api_sync_offline_challans():
+    return JSONResponse(advanced_features.sync_offline_queue())
+
+
+@app.post("/api/appeals")
+async def api_submit_appeal(request: Request):
+    data = await request.json()
+    return JSONResponse(
+        advanced_features.submit_appeal(
+            challan_no=str(data.get("challan_no", "")).strip(),
+            plate=str(data.get("plate", "")).strip(),
+            reason=str(data.get("reason", "")).strip(),
+            evidence_path=data.get("evidence_path"),
+        )
+    )
+
+
+@app.post("/api/appeals/upload_evidence")
+async def api_upload_appeal_evidence(file: UploadFile = File(...)):
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="A filename is required.")
+    extension = os.path.splitext(file.filename)[1].lower()
+    if extension not in {".jpg", ".jpeg", ".png"}:
+        raise HTTPException(status_code=415, detail="Appeal evidence must be JPG or PNG.")
+    file_name = f"{uuid.uuid4().hex}{extension}"
+    file_location = os.path.join(CITIZEN_UPLOAD_DIR, file_name)
+    total = 0
+    try:
+        with open(file_location, "xb") as destination:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > 20 * 1024 * 1024:
+                    raise HTTPException(status_code=413, detail="Appeal evidence is limited to 20 MB.")
+                destination.write(chunk)
+        if total == 0:
+            raise HTTPException(status_code=400, detail="The uploaded evidence is empty.")
+    except Exception:
+        if os.path.exists(file_location):
+            os.remove(file_location)
+        raise
+    finally:
+        await file.close()
+    return JSONResponse({"status": "uploaded", "evidence_path": file_location})
+
+
+@app.get("/api/appeals")
+async def api_list_appeals():
+    return JSONResponse({"appeals": advanced_features.list_appeals()})
+
+
+@app.post("/api/appeals/{appeal_id}/review")
+async def api_review_appeal(appeal_id: str, request: Request):
+    data = await request.json()
+    try:
+        result = advanced_features.review_appeal(
+            appeal_id,
+            str(data.get("status", "")),
+            str(data.get("note", "")),
+        )
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return JSONResponse(result)
+
+
+@app.get("/api/risk_summary")
+async def api_risk_summary():
+    return JSONResponse(
+        advanced_features.risk_summary(
+            violation_rows=[],
+            telemetry={},
+        )
+    )
+
+
+@app.post("/api/model_quality")
+async def api_record_model_quality(request: Request):
+    data = await request.json()
+    confidence = max(0.0, min(1.0, float(data.get("confidence", 0.0))))
+    return JSONResponse(
+        advanced_features.record_model_quality(
+            camera=str(data.get("camera", "default")),
+            lighting=str(data.get("lighting", "unknown")),
+            actual=str(data.get("actual", "unknown")),
+            predicted=str(data.get("predicted", "unknown")),
+            confidence=confidence,
+        )
+    )
+
+
+@app.get("/api/model_quality")
+async def api_model_quality_summary():
+    return JSONResponse(advanced_features.model_quality_summary())
+
+
+@app.get("/api/privacy/evidence_access")
+async def api_evidence_access_log():
+    return JSONResponse({"accesses": advanced_features.evidence_accesses()})
 
 
 if __name__ == "__main__":
