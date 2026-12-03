@@ -16,7 +16,7 @@ VIDEO_UPLOAD_DIR = os.path.join(UPLOADS_DIR, "videos")
 CITIZEN_UPLOAD_DIR = os.path.join(UPLOADS_DIR, "citizen_uploads")
 EVIDENCE_DIR = os.path.join(PROJECT_ROOT, "evidence", "violations")
 CSV_LOG_FILE = os.path.join(DATA_DIR, "traffic_violations_log.csv")
-DEFAULT_MODEL_PATH = os.path.join(PROJECT_ROOT, "assets", "models", "yolo26n.pt")
+DEFAULT_MODEL_PATH = os.path.join(PROJECT_ROOT, "assets", "models", "yolo26s.pt")
 
 
 def _project_path(path: str) -> str:
@@ -44,7 +44,7 @@ def _load_local_environment() -> None:
 
 
 _load_local_environment()
-MODEL_PATH = _project_path(os.environ.get("YOLO_MODEL_PATH", "assets/models/yolo26n.pt"))
+MODEL_PATH = _project_path(os.environ.get("YOLO_MODEL_PATH", DEFAULT_MODEL_PATH))
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 if "REPLACE_WITH_APP_PASSWORD" in DATABASE_URL:
     raise RuntimeError(

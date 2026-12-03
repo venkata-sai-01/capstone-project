@@ -1,5 +1,16 @@
 # Traffic safety system
 
+## Final-year BCA demonstration
+
+**Project question.** How reliably can a camera-based detector identify vehicles in mixed Indian traffic, including autorickshaws and motorcycles?
+
+1. Start the application with `.\.venv\Scripts\python.exe -m src.main` and open the dashboard URL printed in the terminal. Connect with the local operator token.
+2. Select a short road video and run detection. Pause on a busy frame. Point out a correct vehicle label and inspect an overlapping or distant vehicle for a missed or incorrect detection. Tracking IDs help follow the same vehicle across frames.
+3. Explain the training experiment. The project starts from pretrained YOLO weights and fine-tunes on the Indian Driving Dataset. Its published split contains 33,569 training images, 4,196 validation images and 4,197 held-out test images.
+4. Identify the checkpoint used for the live demo. Once training finishes, compare the baseline and trained detectors on the same held-out images using matching vehicle class names. Report precision, recall and sample counts for cars, motorcycles and autorickshaws. Include one example where the detector made a mistake.
+
+The automated tests check software behavior. Detector accuracy requires predictions compared with human-labeled objects. Helmet and seatbelt detection each need their own labeled evaluation data.
+
 ## Advanced feature suite
 
 The project includes local prototype implementations for:
@@ -217,12 +228,12 @@ also affect only this prototype's in-memory simulation.
 ## Configure the YOLO26 detector
 
 The traffic pipeline runs Ultralytics YOLO26 directly and defaults to the
-COCO-pretrained nano checkpoint at `assets/models/yolo26n.pt`. Install project
+COCO-pretrained small checkpoint at `assets/models/yolo26s.pt`. Install project
 dependencies, then download the official checkpoint into that location:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -c "from ultralytics import YOLO; from pathlib import Path; p=Path('assets/models/yolo26n.pt'); p.parent.mkdir(parents=True, exist_ok=True); YOLO('yolo26n.pt').save(str(p))"
+.\.venv\Scripts\python.exe -c "from ultralytics import YOLO; from pathlib import Path; p=Path('assets/models/yolo26s.pt'); p.parent.mkdir(parents=True, exist_ok=True); YOLO('yolo26s.pt').save(str(p))"
 ```
 
 Alternatively, run the app with internet access and Ultralytics can download
@@ -230,7 +241,7 @@ the default checkpoint when it is first loaded. Set `YOLO_MODEL_PATH` in `.env`
 or pass `--model` to select another Ultralytics detection checkpoint. Model
 weights are local runtime files and are not included in Git. If upgrading an
 existing `.env` from the ONNX version, change `YOLO_MODEL_PATH` to
-`assets/models/yolo26n.pt`.
+`assets/models/yolo26s.pt`.
 
 The detector uses CPU inference by default, full-frame plus overlapping crop
 passes for larger frames, class-aware NMS to merge crop results, and the
@@ -262,6 +273,17 @@ to `assets/models/driver-seatbelt.onnx` (SHA-256
 The [model card](https://huggingface.co/RISEF/yolov11s-seatbelt) describes
 the windshield training data and class imbalance.
 
+A local comparison sampled 15 validation crops for each of five classes from
+the cached guisahanes traffic-violation dataset (75 images). With confidence
+0.30 and same-class IoU of at least 0.50, the nano model matched 21 labels
+and the small model matched 32. The small model produced 114 predictions
+of those five classes, including 82 unmatched boxes. Each source crop had
+one target annotation; background objects were not exhaustively verified.
+Small-model matches out of 15 were person 9, car 6, truck 7, bus 7 and
+motorcycle 3. Sampling used Python seed 42 on sorted label paths, drawing
+classes in that order. These are crop-level checks. Camera-level speed,
+direction and driver-belt accuracy still require reference measurements.
+
 ## Indian vehicle registration codes
 
 The local vehicle-code library recognizes the current registration prefixes
@@ -286,7 +308,7 @@ simulated unless connected to an authorized data source.
 
 ## Collect real-world traffic data
 
-The included `assets/models/yolo26n.pt` is a general COCO-pretrained detector;
+The included `assets/models/yolo26s.pt` is a general COCO-pretrained detector;
 it is not trained on this project's road-camera footage. The local databases,
 violation CSV, and evidence images are application records, not a labeled
 object-detection dataset. To build project-specific evaluation data, collect
