@@ -15,6 +15,7 @@ The project includes local prototype implementations for:
 - evidence-access audit logging
 - model-quality accuracy, confidence and lighting-condition event tracking
 - existing CSV and operator exports for challan records
+- Indian registration-mark format and driver-name text validation (not identity verification)
 
 The REST endpoints are grouped under `/api/assistant`, `/api/violation`,
 `/api/violations`, `/api/challans`, `/api/appeals`, `/api/risk_summary`,
@@ -24,11 +25,27 @@ These features remain prototypes: they do not send real challans, contact
 government systems or emergency services, or provide legally validated
 accident predictions.
 
+`POST /api/vehicle/validate` accepts JSON fields `plate` and `driver_name`.
+It checks plate syntax against the Indian state-code list, reports local RTO
+directory coverage, and validates the name's text format. It does not perform
+plate OCR, confirm an RTO registration, or verify a driver's identity.
+
 ## Open this project in VS Code
 
 Open `C:\project\CAPSTONE PROJECT` as the workspace folder. The workspace should
 show the application source, Streamlit dashboard, data, model, uploads, and
 evidence folders in Explorer.
+
+## Run project checks
+
+The GitHub Actions workflow runs the test suite, Python syntax compilation,
+and a dependency vulnerability audit on pushes and pull requests. Run the
+same core checks locally with:
+
+```powershell
+.\.venv\Scripts\python.exe -m compileall -q src dashboard scripts tests
+.\.venv\Scripts\python.exe -m pytest -q
+```
 
 ## Set up from Windows Terminal
 
@@ -90,8 +107,10 @@ local `.env`. On the browser dashboard, paste the operator token into the
 **API token** field and click **Connect**. Wait for “Connected as operator”
 before uploading video, starting WebRTC, switching video sources, or changing
 traffic settings. A viewer token only allows protected read requests. The
-dashboard now checks the token before enabling authenticated requests and
-displays the API's error instead of sending unauthenticated actions.
+dashboard checks the token before enabling authenticated requests and displays
+the API's error instead of sending unauthenticated actions. The browser keeps
+the token in page memory only; refreshing or closing the page requires
+reconnecting.
 
 Copy the appropriate token from `.env` into the browser dashboard, API
 Explorer, or read-only Streamlit viewer. Keep `.env` private; never paste
@@ -99,14 +118,23 @@ tokens into source control, screenshots, issue trackers, or chat. Re-run the set
 to rotate both tokens. These are shared role tokens, not individual accounts;
 there is no per-user identity, revocation, or audit trail.
 
+This authentication is for local demonstrations, not network deployment. The
+prototype does not provide per-user accounts, short-lived credentials,
+rate-limiting, or a production identity provider. Before exposing it beyond
+loopback, add an approved OIDC/JWT identity layer, request throttling, HTTPS,
+and deployment-specific security review; do not treat the shared tokens as
+production access control.
+
 For a local demonstration only, token prompts can be disabled with
 `--local-demo-no-auth`. The option is rejected unless `--host` is `localhost`
 or a loopback IP, and it disables authentication for local API actions. Never
 use it on a network-accessible host; normal token authentication remains
 enabled by default.
 
-Uploads require an operator token, an MP4/AVI/MOV/MKV extension and video
-content type, a decodable frame, and are limited to 500 MiB. Evidence and
+Video uploads require an operator token, an MP4/AVI/MOV/MKV extension and video
+content type, a decodable frame, and are limited to 500 MiB. Appeal evidence
+requires an image format matching its JPG/PNG extension, valid decoded image
+content, and is limited to 20 MiB. Evidence and
 violation endpoints send `Cache-Control: no-store`; this does not encrypt data
 at rest. For any network deployment, put the service behind HTTPS, keep the
 application ports private, use encrypted storage and backups, define a lawful

@@ -27,12 +27,18 @@ else:
 if __package__ == "src.services":
     from src.config import CSV_LOG_FILE, DATABASE_URL, DEFAULT_MODEL_PATH, EVIDENCE_DIR, MODEL_PATH, _connect_database
     from src.detection_overlay import detection_color, draw_detection_overlay
-    from src.services.india_vehicle_codes import lookup_indian_vehicle_code
+    from src.services.india_vehicle_codes import (
+        lookup_indian_vehicle_code,
+        parse_indian_registration_plate,
+    )
     from src.yolo_detector import YOLO26Detector
 else:
     from config import CSV_LOG_FILE, DATABASE_URL, DEFAULT_MODEL_PATH, EVIDENCE_DIR, MODEL_PATH, _connect_database
     from detection_overlay import detection_color, draw_detection_overlay
-    from services.india_vehicle_codes import lookup_indian_vehicle_code
+    from services.india_vehicle_codes import (
+        lookup_indian_vehicle_code,
+        parse_indian_registration_plate,
+    )
     from yolo_detector import YOLO26Detector
 
 
@@ -1416,24 +1422,20 @@ class HSRPPlateComplianceEngine:
     Validates license plates against MoRTH Indian High Security Registration Plate
     (HSRP) syntax standards and flags counterfeit or malformed formats.
     """
-    HSRP_REGEX = re.compile(r"^(?P<state>[A-Z]{2})\s?(?P<district>\d{2})\s?(?P<series>[A-Z]{1,3})\s?(?P<number>\d{4})$")
-
     @classmethod
     def audit_plate_format(cls, plate: str) -> Dict[str, Any]:
-        clean_plate = plate.strip().upper()
-        match = cls.HSRP_REGEX.match(clean_plate)
-
-        if not match:
+        clean_plate = plate.strip().upper() if isinstance(plate, str) else ""
+        registration = parse_indian_registration_plate(clean_plate)
+        if registration is None:
             return {
                 "plate": clean_plate,
                 "is_hsrp_compliant": False,
-                "reason": "Malformed or non-standard format (fails MoRTH regex)",
+                "reason": "Malformed format or unrecognized Indian state code.",
                 "flag_for_inspection": True
             }
 
-        groups = match.groupdict()
-        state_code = groups["state"]
-        district_num = int(groups["district"])
+        state_code = registration["state_code"]
+        district_num = int(registration["rto_code"][-2:])
 
         if state_code == "AP" and not (2 <= district_num <= 42):
             return {
@@ -1444,13 +1446,16 @@ class HSRPPlateComplianceEngine:
             }
 
         return {
-            "plate": clean_plate,
+            "plate": registration["plate"],
             "is_hsrp_compliant": True,
             "state_code": state_code,
             "district_code": f"{state_code} {district_num:02d}",
-            "series": groups["series"],
-            "registration_number": groups["number"],
-            "flag_for_inspection": False
+            "state_name": registration["state_name"],
+            "rto_code_known": registration["rto_code_known"],
+            "rto_area": registration["rto_area"],
+            "series": registration["series"],
+            "registration_number": registration["registration_number"],
+            "flag_for_inspection": not registration["rto_code_known"]
         }
 
 

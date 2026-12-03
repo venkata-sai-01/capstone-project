@@ -1,10 +1,21 @@
+import cv2
+import numpy as np
 import os
+import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from src.main import VIDEO_UPLOAD_DIR, app, vahan_db
+from src.main import (
+    CITIZEN_UPLOAD_DIR,
+    VIDEO_UPLOAD_DIR,
+    _video_source_mode,
+    app,
+    dashboard_app,
+    vahan_db,
+)
 
 
 VIEWER_TOKEN = "v" * 48
@@ -35,6 +46,25 @@ class ProtectedApiTests(unittest.TestCase):
     def test_removed_quantum_endpoints_are_not_registered(self) -> None:
         paths = app.openapi()["paths"]
         self.assertFalse(any(path.startswith("/api/quantum/") for path in paths))
+
+    def test_dashboard_serves_page_and_external_assets(self) -> None:
+        dashboard_client = TestClient(dashboard_app)
+        page = dashboard_client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('/static/dashboard.css', page.text)
+        self.assertIn('/static/dashboard.js', page.text)
+        self.assertEqual(dashboard_client.get("/static/dashboard.css").status_code, 200)
+        self.assertEqual(dashboard_client.get("/static/dashboard.js").status_code, 200)
+
+    def test_video_source_status_distinguishes_camera_simulator_and_upload(self) -> None:
+        sources = (
+            (SimpleNamespace(src=0, has_source=True), "camera"),
+            (SimpleNamespace(src="synthetic_sim", has_source=False), "simulator"),
+            (SimpleNamespace(src="C:\\videos\\sample.mp4", has_source=True), "uploaded_video"),
+        )
+        for grabber, expected in sources:
+            with self.subTest(expected=expected), patch("src.main.pipeline_grabber", grabber):
+                self.assertEqual(_video_source_mode(), expected)
 
     def test_auth_session_returns_the_authenticated_role(self) -> None:
         response = self.client.get(
@@ -163,6 +193,51 @@ class ProtectedApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 415)
         self.assertEqual(set(os.listdir(VIDEO_UPLOAD_DIR)), before)
+
+    def test_appeal_upload_rejects_mismatched_and_invalid_image_content(self) -> None:
+        headers = {"Authorization": f"Bearer {OPERATOR_TOKEN}"}
+        with tempfile.TemporaryDirectory() as upload_dir, patch(
+            "src.main.CITIZEN_UPLOAD_DIR", upload_dir
+        ):
+            mismatch = self.client.post(
+                "/api/appeals/upload_evidence",
+                headers=headers,
+                files={"file": ("evidence.jpg", b"not an image", "image/png")},
+            )
+            invalid_image = self.client.post(
+                "/api/appeals/upload_evidence",
+                headers=headers,
+                files={"file": ("evidence.jpg", b"not an image", "image/jpeg")},
+            )
+            self.assertEqual(mismatch.status_code, 415)
+            self.assertEqual(invalid_image.status_code, 415)
+            self.assertEqual(os.listdir(upload_dir), [])
+
+    def test_appeal_upload_uses_generated_filename_for_valid_image(self) -> None:
+        encoded, image = cv2.imencode(
+            ".jpg", np.zeros((8, 8, 3), dtype=np.uint8)
+        )
+        self.assertTrue(encoded)
+        headers = {"Authorization": f"Bearer {OPERATOR_TOKEN}"}
+        with tempfile.TemporaryDirectory() as upload_dir, patch(
+            "src.main.CITIZEN_UPLOAD_DIR", upload_dir
+        ):
+            response = self.client.post(
+                "/api/appeals/upload_evidence",
+                headers=headers,
+                files={
+                    "file": (
+                        "..\\evidence.jpg",
+                        image.tobytes(),
+                        "image/jpeg",
+                    )
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        stored_path = response.json()["evidence_path"]
+        self.assertEqual(os.path.dirname(stored_path), upload_dir)
+        self.assertNotEqual(os.path.basename(stored_path), "evidence.jpg")
 
 
 if __name__ == "__main__":

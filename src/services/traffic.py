@@ -14,6 +14,7 @@ from .integrations import (
     evpp_engine, weather_engine, emission_auditor,
 )
 from .india_vehicle_codes import (
-    LEGACY_STATE_CODES, RTO_CODES, STATE_CODES, STATE_TYPES, lookup_indian_vehicle_code,
+    LEGACY_STATE_CODES, RTO_CODES, STATE_CODES, STATE_TYPES,
+    lookup_indian_vehicle_code, parse_indian_registration_plate, validate_driver_name,
 )
 from .pipeline import APPoliceRadarSafetyEngine, WebRTCVideoStreamTrack

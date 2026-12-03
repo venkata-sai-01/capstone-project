@@ -44,6 +44,8 @@ The main process starts three ASGI applications: the REST API, a web dashboard,
 and the API Explorer. The latter two are served by auxiliary Uvicorn threads;
 the REST API owns the application lifespan and traffic pipeline. A separate
 Streamlit records viewer can be started independently.
+The dashboard serves its HTML template from `src/web/templates/` and its CSS
+and JavaScript from `src/web/static/` under the dashboard app's `/static/` path.
 
 Protected REST endpoints use separate viewer/operator bearer tokens loaded
 from the ignored local `.env`; viewer access is read-only and operator access
@@ -87,10 +89,13 @@ representative, labeled traffic footage before operational use.
 | `src/main.py` | FastAPI app lifecycle, endpoint registration, and application startup; retained as the `python -m src.main` entry point. |
 | `src/config.py` | Project paths, local environment loading, PostgreSQL/SQLite configuration, and database connection adapter. |
 | `src/services/integrations.py` | Traffic-domain engines and their data integrations, including vehicle registry, citizen reports, signals, and telemetry. |
-| `src/services/india_vehicle_codes.py` | Local state/union-territory and RTO registration-code identification from `data/india_rto_codes.csv`. |
+| `src/services/india_vehicle_codes.py` | Complete Indian registration-mark syntax parsing, driver-name text validation, and local state/RTO code lookup from `data/india_rto_codes.csv`. |
 | `src/services/pipeline.py` | Video capture, YOLO inference orchestration, safety analysis, annotated frames, and WebRTC video track. |
 | `src/services/traffic.py` | Compatibility exports for traffic types and services from the specialized modules. |
-| `src/web/pages.py` | HTML builders for the browser dashboard and API explorer. |
+| `src/web/pages.py` | Browser dashboard template renderer and API Explorer HTML builder. |
+| `src/web/templates/dashboard.html` | Dashboard markup, landmarks, and mobile section navigation. |
+| `src/web/static/dashboard.css` | Dashboard layout, responsive styles, and focus/accessibility styles. |
+| `src/web/static/dashboard.js` | Dashboard interactions, API access, and live telemetry updates. |
 | `src/yolo_detector.py` | Ultralytics YOLO26 inference, crop inference, class-wise NMS, and IoU tracking. |
 | `dashboard/app.py` | Separate read-only Streamlit viewer for violations, registry, citizen reports, telemetry, and blockchain records. Uses PostgreSQL when `DATABASE_URL` is set and the retained SQLite/CSV files otherwise. |
 | `scripts/configure_postgres.py` | Interactively provisions a dedicated PostgreSQL role and database, verifies the generated app connection, and saves the URL to ignored `.env`. |
@@ -98,6 +103,7 @@ representative, labeled traffic footage before operational use.
 | `scripts/prepare_yolo_dataset.py` | Samples video frames into separate train, validation, and test image folders; whole clips are assigned to a split to avoid neighboring-frame leakage. |
 | `scripts/annotate_yolo.py` | Creates human-reviewed YOLO-format bounding-box labels with a local OpenCV annotation window. |
 | `scripts/evaluate_yolo.py` | Compares Ultralytics YOLO checkpoints on a labeled YOLO-format image split, reporting detection quality and inference latency. |
+| `tests/test_vehicle_validation.py` | Covers registration-mark parsing, name-text validation, and the authenticated vehicle-validation endpoint. |
 | `tests/test_yolo_detector.py` | Unit coverage of model inference, NMS, crop layout/merging, and tracking. |
 | `tests/test_yolo_evaluation.py` | Tests YOLO label parsing, IoU, and detection metrics. |
 
@@ -134,6 +140,11 @@ The vehicle-code library loads its local RTO directory from
 `data/india_rto_codes.csv`; lookups identify registration prefixes and do not
 query VAHAN or verify vehicle ownership. Refer to the README for the data
 sources and coverage limitations.
+`POST /api/vehicle/validate` checks a complete Indian registration-mark format
+and driver-name text, and reports whether the local CSV contains that RTO code.
+It does not verify a vehicle, driver identity, registration ownership, or a
+physical HSRP plate. Unknown local RTO mappings are flagged for inspection
+rather than treated as proof of an invalid registration.
 
 Video uploads and sample videos live in `uploads/videos/`; citizen attachments
 are stored in `uploads/citizen_uploads/`; violation evidence images are stored
@@ -188,6 +199,8 @@ different or empty database.
   on the project's road-camera conditions. Exact screenshot-like detection
   requires the relevant original footage and labeled examples for evaluation
   and, if needed, model fine-tuning.
+- Dedicated number-plate detection and OCR are not implemented. Format
+  validation does not read plates from video or establish vehicle identity.
 - Tracking uses IoU association rather than a learned multi-object tracker;
   identities may change during occlusion or abrupt object motion.
 - Estimated vehicle speed depends on camera calibration, line placement, and

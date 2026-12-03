@@ -31,6 +31,7 @@ from av import VideoFrame
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from scipy.optimize import minimize
 if __package__:
     from src.auth import (
@@ -84,7 +85,12 @@ if __package__:
         evpp_engine, weather_engine, emission_auditor,
     )
     from src.services.advanced_features import advanced_features
-    from src.web.pages import build_api_interface_page, build_dashboard_page
+    from src.services.india_vehicle_codes import validate_driver_name
+    from src.web.pages import (
+        DASHBOARD_STATIC_DIR,
+        build_api_interface_page,
+        build_dashboard_page,
+    )
 else:
     from config import (
         PROJECT_ROOT, DATA_DIR, UPLOADS_DIR, VIDEO_UPLOAD_DIR, CITIZEN_UPLOAD_DIR,
@@ -111,7 +117,12 @@ else:
         evpp_engine, weather_engine, emission_auditor,
     )
     from services.advanced_features import advanced_features
-    from web.pages import build_api_interface_page, build_dashboard_page
+    from services.india_vehicle_codes import validate_driver_name
+    from web.pages import (
+        DASHBOARD_STATIC_DIR,
+        build_api_interface_page,
+        build_dashboard_page,
+    )
 
 
 # ===========================================================================
@@ -170,6 +181,7 @@ async def lifespan(_app: FastAPI):
     yield
 
     broadcast_task.cancel()
+    await asyncio.gather(broadcast_task, return_exceptions=True)
     if pipeline_grabber is not None:
         pipeline_grabber.stop()
     if pipeline_engine is not None:
@@ -184,8 +196,14 @@ app = FastAPI(
     title="Real-Time Multi-Hazard Traffic Surveillance and Automated e-Challan System using Edge YOLO and WebRTC",
     lifespan=lifespan)
 dashboard_app = FastAPI(title="Traffic Safety Dashboard", docs_url=None, openapi_url=None)
+dashboard_app.mount(
+    "/static",
+    StaticFiles(directory=str(DASHBOARD_STATIC_DIR)),
+    name="dashboard-static",
+)
 api_interface_app = FastAPI(title="Traffic Safety API Explorer", docs_url=None, openapi_url=None)
 MAX_VIDEO_UPLOAD_BYTES = 500 * 1024 * 1024
+MAX_APPEAL_EVIDENCE_BYTES = 20 * 1024 * 1024
 ALLOWED_VIDEO_EXTENSIONS = {".avi", ".mkv", ".mov", ".mp4"}
 LOCAL_DEMO_NO_AUTH = False
 ALLOWED_VIDEO_CONTENT_TYPES = {
@@ -194,6 +212,11 @@ ALLOWED_VIDEO_CONTENT_TYPES = {
     "video/quicktime",
     "video/x-matroska",
     "video/x-msvideo",
+}
+ALLOWED_IMAGE_CONTENT_TYPES = {
+    ".jpg": {"image/jpeg"},
+    ".jpeg": {"image/jpeg"},
+    ".png": {"image/png"},
 }
 
 
@@ -352,6 +375,17 @@ async def websocket_telemetry(websocket: WebSocket):
 START_TIME = time.monotonic()
 
 
+def _video_source_mode() -> str:
+    if pipeline_grabber is None:
+        return "unknown"
+    if not pipeline_grabber.has_source or pipeline_grabber.src == "synthetic_sim":
+        return "simulator"
+    source = pipeline_grabber.src
+    if isinstance(source, int) or (isinstance(source, str) and source.isdigit()):
+        return "camera"
+    return "uploaded_video"
+
+
 def _database_health_check() -> Dict[str, str]:
     connection = _connect_database("traffic_registry.db")
     try:
@@ -385,6 +419,7 @@ def _system_overview() -> Dict[str, Any]:
                 if pipeline_grabber is not None and not pipeline_grabber.has_source
                 else "configured_source"
             ),
+            "video_source": _video_source_mode(),
             "adaptive_signal": smart_signal.adaptive_mode,
             "hotlist_status": "local_demo_data",
             "weather_engine": "frame_heuristic",
@@ -679,6 +714,30 @@ async def api_hsrp_check(plate: str):
     return JSONResponse(result)
 
 
+@app.post("/api/vehicle/validate")
+async def api_vehicle_validate(request: Request):
+    try:
+        data = await request.json()
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=400, detail="Request body must be valid JSON.") from error
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
+
+    plate = data.get("plate")
+    driver_name = data.get("driver_name")
+    if not isinstance(plate, str) or not isinstance(driver_name, str):
+        raise HTTPException(
+            status_code=400,
+            detail="Both plate and driver_name must be provided as text.",
+        )
+
+    return JSONResponse({
+        "registration": hsrp_engine.audit_plate_format(plate),
+        "driver_name": validate_driver_name(driver_name),
+        "identity_verified": False,
+    })
+
+
 @app.post("/api/green_corridor/trigger")
 async def api_trigger_green_corridor(request: Request):
     data = await request.json()
@@ -782,8 +841,10 @@ async def api_upload_appeal_evidence(file: UploadFile = File(...)):
     if not file.filename:
         raise HTTPException(status_code=400, detail="A filename is required.")
     extension = os.path.splitext(file.filename)[1].lower()
-    if extension not in {".jpg", ".jpeg", ".png"}:
+    if extension not in ALLOWED_IMAGE_CONTENT_TYPES:
         raise HTTPException(status_code=415, detail="Appeal evidence must be JPG or PNG.")
+    if (file.content_type or "").lower() not in ALLOWED_IMAGE_CONTENT_TYPES[extension]:
+        raise HTTPException(status_code=415, detail="The evidence content type must match its image format.")
     file_name = f"{uuid.uuid4().hex}{extension}"
     file_location = os.path.join(CITIZEN_UPLOAD_DIR, file_name)
     total = 0
@@ -791,11 +852,17 @@ async def api_upload_appeal_evidence(file: UploadFile = File(...)):
         with open(file_location, "xb") as destination:
             while chunk := await file.read(1024 * 1024):
                 total += len(chunk)
-                if total > 20 * 1024 * 1024:
+                if total > MAX_APPEAL_EVIDENCE_BYTES:
                     raise HTTPException(status_code=413, detail="Appeal evidence is limited to 20 MB.")
                 destination.write(chunk)
         if total == 0:
             raise HTTPException(status_code=400, detail="The uploaded evidence is empty.")
+        image = cv2.imread(file_location, cv2.IMREAD_UNCHANGED)
+        if image is None:
+            raise HTTPException(status_code=415, detail="The uploaded evidence is not a valid JPG or PNG image.")
+        height, width = image.shape[:2]
+        if width <= 0 or height <= 0 or width > 8192 or height > 8192:
+            raise HTTPException(status_code=415, detail="Evidence image dimensions must not exceed 8192 by 8192.")
     except Exception:
         if os.path.exists(file_location):
             os.remove(file_location)

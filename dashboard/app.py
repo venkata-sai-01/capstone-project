@@ -1,7 +1,6 @@
 import csv
 import io
 import math
-import os
 import sqlite3
 import sys
 from collections import deque
@@ -25,28 +24,9 @@ TABLES = {
 CSV_FILE = DATA_DIR / "traffic_violations_log.csv"
 MAX_ROWS = 1000
 
-
-def load_database_url() -> str:
-    env_path = PROJECT_DIR / ".env"
-    if env_path.is_file():
-        with env_path.open(encoding="utf-8") as env_file:
-            for line_number, line in enumerate(env_file, start=1):
-                entry = line.strip()
-                if not entry or entry.startswith("#"):
-                    continue
-                key, separator, value = entry.partition("=")
-                if not separator or not key.strip() or not value.strip():
-                    raise ValueError(f"Invalid .env entry on line {line_number}.")
-                value = value.strip()
-                if value[:1] in {"'", '"'} and value[-1:] == value[:1]:
-                    value = value[1:-1]
-                os.environ.setdefault(key.strip(), value)
-    return os.environ.get("DATABASE_URL", "").strip()
-
-
-DATABASE_URL = load_database_url()
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
+from src.config import DATABASE_URL
 from src.auth import AuthenticationConfigurationError, authenticate_token
 from src.services.advanced_features import advanced_features
 
@@ -63,7 +43,7 @@ def postgres_connection_options() -> dict[str, Any]:
     }
 
 
-@st.cache_data(ttl=30)
+@st.cache_data(ttl=30, max_entries=16)
 def read_table(database: str, table: str) -> tuple[list[str], list[dict], int]:
     if DATABASE_URL:
         if TABLES.get(database) != table:
@@ -114,7 +94,7 @@ def read_table(database: str, table: str) -> tuple[list[str], list[dict], int]:
     return columns, [dict(row) for row in rows], total
 
 
-@st.cache_data(ttl=30)
+@st.cache_data(ttl=30, max_entries=4)
 def read_violations() -> tuple[list[str], list[dict], int]:
     if DATABASE_URL:
         try:
@@ -257,17 +237,24 @@ def render_violations() -> None:
         st.error(str(exc))
         return
 
+    search = st.text_input(
+        "Filter violation records",
+        type="search",
+        placeholder="Search any displayed field",
+    ).casefold()
+    if search:
+        rows = [
+            row
+            for row in rows
+            if search in " ".join(str(value) for value in row.values()).casefold()
+        ]
     if rows and "Timestamp" in columns:
         rows = sorted(rows, key=lambda row: row.get("Timestamp", ""), reverse=True)
     show_records(columns, rows, "The violation log is empty.", "Traffic violation log")
     if rows:
         st.download_button(
             "Download displayed violation records as CSV",
-            data=(
-                violations_csv(columns, rows)
-                if DATABASE_URL
-                else CSV_FILE.read_bytes()
-            ),
+            data=violations_csv(columns, rows),
             file_name="traffic_violations.csv",
             mime="text/csv",
         )
@@ -327,6 +314,19 @@ def render_telemetry() -> None:
         metrics[2].metric(
             "Average speed", f"{sum(speeds) / len(speeds):.1f} km/h" if speeds else "N/A"
         )
+        if speeds:
+            bins: dict[str, int] = {}
+            for speed in speeds:
+                lower_bound = int(speed // 20) * 20
+                label = f"{lower_bound}-{lower_bound + 19} km/h"
+                bins[label] = bins.get(label, 0) + 1
+            st.bar_chart(
+                bins,
+                x_label="Speed range",
+                y_label="Records",
+                horizontal=True,
+                alt="Highway telemetry records by speed range",
+            )
     show_records(
         columns, rows, "No highway telemetry is available yet.", "Highway telemetry records"
     )
@@ -487,30 +487,18 @@ def main() -> None:
         st.info("Enter a valid viewer or operator token to access traffic and citizen records.")
         st.stop()
     st.sidebar.caption(f"Authenticated as {role}; access is read-only.")
-    st.sidebar.header("Navigation")
-    page = st.sidebar.radio(
-        "Select a section",
+    page = st.navigation(
         [
-            "Overview",
-            "Traffic violations",
-            "Vehicle registry",
-            "Citizen safety",
-            "Highway telemetry",
-            "Local hash-linked ledger",
-            "Advanced feature suite",
-        ],
+            st.Page(render_overview, title="Overview", icon=":material/dashboard:", default=True),
+            st.Page(render_violations, title="Traffic violations", icon=":material/warning:"),
+            st.Page(render_registry, title="Vehicle registry", icon=":material/directions_car:"),
+            st.Page(render_citizen_safety, title="Citizen safety", icon=":material/health_and_safety:"),
+            st.Page(render_telemetry, title="Highway telemetry", icon=":material/monitoring:"),
+            st.Page(render_blockchain, title="Local hash-linked ledger", icon=":material/link:"),
+            st.Page(render_advanced_features, title="Advanced feature suite", icon=":material/tune:"),
+        ]
     )
-
-    renderers = {
-        "Overview": render_overview,
-        "Traffic violations": render_violations,
-        "Vehicle registry": render_registry,
-        "Citizen safety": render_citizen_safety,
-        "Highway telemetry": render_telemetry,
-        "Local hash-linked ledger": render_blockchain,
-        "Advanced feature suite": render_advanced_features,
-    }
-    renderers[page]()
+    page.run()
     st.sidebar.caption(
         "Reads from PostgreSQL and local evidence files."
         if DATABASE_URL

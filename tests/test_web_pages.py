@@ -37,13 +37,15 @@ class WebPageApiConfigurationTests(unittest.TestCase):
         self.assertIn("Authorization = `Bearer ${token}`", page)
         self.assertIn("type:'auth', token", page)
 
-    def test_dashboard_uses_session_scoped_tokens_and_marks_local_simulations(self) -> None:
+    def test_dashboard_keeps_tokens_in_memory_and_marks_local_simulations(self) -> None:
         page = build_dashboard_page(
             "http://127.0.0.1:8000",
             "http://127.0.0.1:8081",
         )
 
-        self.assertIn("sessionStorage.setItem('trafficApiToken'", page)
+        self.assertIn("window.TRAFFIC_AUTH_TOKEN = '';", page)
+        self.assertIn("held only in this page", page)
+        self.assertNotIn("sessionStorage", page)
         self.assertIn("window.setDashboardAccessToken = async ()", page)
         self.assertIn("Connected as operator", page)
         self.assertIn("/api/auth/session", page)
@@ -51,6 +53,24 @@ class WebPageApiConfigurationTests(unittest.TestCase):
         self.assertIn("onkeydown=\"if(event.key==='Enter') setDashboardAccessToken()\"", page)
         self.assertIn("headers.set('Authorization'", page)
         self.assertIn("no government connection", page)
+
+    def test_dashboard_uses_external_assets_accessible_navigation_and_demo_labels(self) -> None:
+        page = build_dashboard_page(
+            "http://127.0.0.1:8000",
+            "http://127.0.0.1:8081",
+        )
+
+        self.assertIn('<link rel="stylesheet" href="/static/dashboard.css">', page)
+        self.assertIn('<script src="/static/dashboard.js" defer></script>', page)
+        self.assertIn('<nav class="dashboard-nav" aria-label="Dashboard sections">', page)
+        self.assertIn('<a class="skip-link" href="#dashboardMain">', page)
+        self.assertIn('for="confRange"', page)
+        self.assertIn('id="videoSourceStatus" role="status" aria-live="polite"', page)
+        self.assertIn("generated plates and registry results are simulated", page)
+        self.assertIn(
+            "no government, emergency-service, or physical traffic-signal system is contacted.",
+            page.lower(),
+        )
 
     def test_local_demo_pages_hide_token_prompts_and_enable_operator_controls(self) -> None:
         dashboard = build_dashboard_page(
