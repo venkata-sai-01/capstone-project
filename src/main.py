@@ -394,7 +394,7 @@ def _database_health_check() -> Dict[str, str]:
     connection = _connect_database("traffic_registry.db")
     try:
         row = connection.cursor().execute("SELECT 1").fetchone()
-        if row != (1,):
+        if row is None or tuple(row) != (1,):
             raise RuntimeError(f"Unexpected database health-check response: {row!r}")
     finally:
         connection.close()
