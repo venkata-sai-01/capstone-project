@@ -94,7 +94,7 @@ class YOLO26InferenceTests(unittest.TestCase):
         self.assertEqual(model.calls[0]["conf"], 0.3)
         self.assertEqual(model.calls[0]["device"], "cpu")
 
-    def test_excludes_cycles_and_rickshaws_but_keeps_motorcycles(self) -> None:
+    def test_tracks_cycles_rickshaws_and_motorcycles(self) -> None:
         detector, model = self.detector_with_fake_model()
         detector.names = ["cycle", "auto-rickshaw", "cycle rickshaw", "motorcycle"]
         model.boxes = FakeBoxes(
@@ -112,10 +112,10 @@ class YOLO26InferenceTests(unittest.TestCase):
             np.zeros((100, 220, 3), dtype=np.uint8), 0.3
         )
 
-        np.testing.assert_array_equal(boxes, [[160, 20, 200, 60]])
-        np.testing.assert_array_equal(track_ids, [1])
-        np.testing.assert_array_equal(class_ids, [3])
-        np.testing.assert_allclose(confidences, [0.9])
+        self.assertEqual(len(boxes), 4)
+        self.assertEqual(set(track_ids), {1, 2, 3, 4})
+        self.assertEqual(set(class_ids), {0, 1, 2, 3})
+        np.testing.assert_allclose(confidences, [0.9] * 4)
         self.assertEqual(names, detector.names)
 
     def test_large_frames_use_full_frame_and_overlapping_crop_passes(self) -> None:
@@ -143,6 +143,12 @@ class YOLO26InferenceTests(unittest.TestCase):
         kept_indices = YOLO26Detector._nms_indices(boxes, class_ids, scores)
 
         np.testing.assert_array_equal(kept_indices, [0, 2])
+
+    def test_box_cut_by_inner_tile_edge_does_not_start_a_second_track(self):
+        detector, model = self.detector_with_fake_model()
+        model.boxes = FakeBoxes([[0, 15, 45, 85]], [0], [0.9])
+        boxes, *_ = detector.infer(np.zeros((720, 1280, 3), dtype=np.uint8), 0.3)
+        np.testing.assert_array_equal(boxes, [[0, 15, 45, 85]])
 
     def test_small_frames_use_single_full_frame_pass(self) -> None:
         detector, _ = self.detector_with_fake_model()

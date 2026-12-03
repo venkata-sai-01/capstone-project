@@ -364,7 +364,11 @@ async def websocket_telemetry(websocket: WebSocket):
                     distance_m=data.get("distance_m"),
                     conf=data.get("conf"),
                     line1_y=data.get("line1_y"),
-                    line2_y=data.get("line2_y")
+                    line2_y=data.get("line2_y"),
+                    calibrated=data.get("calibrated"),
+                    direction=data.get("direction"),
+                    divider_x=data.get("divider_x"),
+                    driver_side=data.get("driver_side")
                 )
     except (WebSocketDisconnect, ConnectionResetError, RuntimeError):
         pass
@@ -513,7 +517,11 @@ async def offer(request: Request):
                         distance_m=data.get("distance_m"),
                         conf=data.get("conf"),
                         line1_y=data.get("line1_y"),
-                        line2_y=data.get("line2_y")
+                        line2_y=data.get("line2_y"),
+                        calibrated=data.get("calibrated"),
+                        direction=data.get("direction"),
+                        divider_x=data.get("divider_x"),
+                        driver_side=data.get("driver_side")
                     )
             except (json.JSONDecodeError, KeyError, ValueError) as e:
                 print(f"[DataChannel Error] {e}")

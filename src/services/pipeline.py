@@ -7,6 +7,9 @@ import time
 from collections import deque
 from datetime import datetime
 from fractions import Fraction
+from pathlib import Path
+
+from .road_measurements import DriverBeltClassifier, Passage
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
 import cv2
@@ -45,7 +48,9 @@ class APPoliceRadarSafetyEngine:
 
     VEHICLE_CLASSES = {
         "car": "car",
-        "van": "car",
+        "van": "car", "bicycle": "bicycle", "autorickshaw": "autorickshaw",
+        "cycle rickshaw": "rickshaw", "tractor": "tractor", "trailer": "trailer",
+        "caravan": "caravan", "vehicle fallback": "vehicle", "scooter": "bike",
         "motorcycle": "bike",
         "motorbike": "bike",
         "bus": "bus",
@@ -60,8 +65,14 @@ class APPoliceRadarSafetyEngine:
         self.grabber = grabber
         self.model_path = model_path
         self.device = "cpu"
-        self.model = YOLO26Detector(model_path)
+        self.model = YOLO26Detector(model_path, rickshaw_path=Path(DEFAULT_MODEL_PATH).with_name('autorickshaw.onnx'))
 
+        self.belt_classifier = DriverBeltClassifier(Path(DEFAULT_MODEL_PATH).with_name("driver-seatbelt.onnx"))
+        self.calibrated_source = None
+        self.travel_direction = "either"
+        self.divider_x = 640
+        self.driver_side = "off"
+        self.settings_source = None
         self.incident_detector = VelocityCollisionIncidentDetector()
         self.adaptivity_engine = EnvironmentalAdaptivityEngine()
         self.roi_masker = DynamicROIMasker(width=1280, height=720)
@@ -75,8 +86,7 @@ class APPoliceRadarSafetyEngine:
         self.crosswalk_y_min: int = 340
         self.crosswalk_y_max: int = 460
 
-        self.line1_crossings: Dict[int, float] = {}
-        self.line2_crossings: Dict[int, float] = {}
+        self.passages: Dict[int, Passage] = {}
         self.calculated_speeds: Dict[int, float] = {}
         self.vehicle_plates: Dict[int, str] = {}
         self.trajectories: Dict[int, Deque[Tuple[int, int]]] = {}
@@ -177,8 +187,19 @@ class APPoliceRadarSafetyEngine:
         worker_thread.start()
 
     def update_params(self, speed_limit: Optional[float] = None, distance_m: Optional[float] = None,
-                      conf: Optional[float] = None, line1_y: Optional[int] = None, line2_y: Optional[int] = None):
+                      conf: Optional[float] = None, line1_y: Optional[int] = None, line2_y: Optional[int] = None,
+                      calibrated=None, direction=None, driver_side=None, divider_x=None):
         with self.lock:
+            if calibrated is not None or direction is not None or driver_side is not None:
+                self.settings_source = self.grabber.source_version
+            if calibrated is not None:
+                self.calibrated_source = self.grabber.source_version if calibrated is True else None
+            if type(divider_x) is int:
+                self.divider_x = max(1, min(1279, divider_x))
+            if direction in ("either", "up", "down", "left_up", "left_down"):
+                self.travel_direction = direction
+            if driver_side in ("off", "left", "right"):
+                self.driver_side = driver_side
             if speed_limit is not None:
                 self.speed_limit_kmh = float(speed_limit)
             if distance_m is not None:
@@ -207,12 +228,15 @@ class APPoliceRadarSafetyEngine:
         else:
             value = f"class_{class_id}"
         class_name = str(value).strip().lower().replace("_", " ")
-        aliases = {"human": "person", "pedestrian": "person", "motorbike": "motorcycle"}
+        aliases = {"human": "person", "pedestrian": "person", "motorbike": "motorcycle",
+                   "bike": "motorcycle", "cycle": "bicycle", "auto-rickshaw": "autorickshaw",
+                   "auto rickshaw": "autorickshaw", "rickshaw": "autorickshaw", "tuk tuk": "autorickshaw",
+                   "three wheeler": "autorickshaw"}
         return aliases.get(class_name, class_name) or f"class_{class_id}"
 
     @classmethod
     def _object_kind(cls, class_name: str) -> str:
-        if class_name == "person":
+        if class_name in {"person", "rider", "male", "female", "man", "woman"}:
             return "person"
         if class_name in cls.VEHICLE_CLASSES:
             return "vehicle"
@@ -341,14 +365,19 @@ class APPoliceRadarSafetyEngine:
     def _inference_worker(self):
         fps_tracker = 0
         last_time = time.perf_counter()
-        minimum_frame_interval = 0.2
 
+        previous_settings = None
+        previous_time = None
+        belt_history = {}
         while self.running:
-            raw_bgr = self.grabber.get_frame(timeout=0.03)
-            if raw_bgr is None:
+            packet = self.grabber.get_packet(timeout=0.03)
+            if packet is None:
                 continue
 
-            t_start = time.perf_counter(            )
+            raw_bgr, current_time, version, has_source = packet
+            if version != self.grabber.source_version:
+                continue
+            t_start = time.perf_counter()
             with self.lock:
                 dispatch_status = ap_rto_gateway.dispatch_status
                 dispatch_count_label = (
@@ -362,6 +391,21 @@ class APPoliceRadarSafetyEngine:
                 l1_y = self.line1_y
                 l2_y = self.line2_y
 
+                calibrated = self.calibrated_source == version and distance_m > 0 and l2_y > l1_y
+                direction = self.travel_direction if self.settings_source == version else "either"
+                divider_x = self.divider_x
+                driver_side = self.driver_side if self.settings_source == version else "off"
+
+            settings = (version, l1_y, l2_y, distance_m, calibrated, direction, driver_side, divider_x)
+            if settings != previous_settings or (previous_time is not None and current_time < previous_time):
+                belt_history.clear()
+                self.passages.clear()
+                self.calculated_speeds.clear()
+                self.trajectories.clear()
+                self.model.tracker.tracks.clear()
+                self.vehicle_plates.clear()
+                previous_settings = settings
+            previous_time = current_time
             weather_stats = weather_engine.analyze_frame_visibility(raw_bgr)
             evpp_status = evpp_engine.evaluate_cycle()
 
@@ -375,6 +419,8 @@ class APPoliceRadarSafetyEngine:
             annotated_frame = raw_bgr.copy()
             h, w, _ = annotated_frame.shape
 
+            if direction in {"left_up", "left_down"}:
+                cv2.line(annotated_frame, (divider_x, l1_y), (divider_x, l2_y), (255, 255, 255), 2)
             cv2.line(annotated_frame, (0, l1_y), (w, l1_y), (255, 255, 0), 2)
             cv2.putText(annotated_frame, "RADAR TRAP LINE A", (30, l1_y - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.52,
                         (255, 255, 0), 2)
@@ -388,7 +434,6 @@ class APPoliceRadarSafetyEngine:
             cv2.putText(annotated_frame, "PEDESTRIAN & ANIMAL CROSSING CORRIDOR", (200, self.crosswalk_y_min - 8),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.48, (230, 230, 230), 1)
 
-            current_time = time.time()
             active_count = 0
             pedestrian_danger_count = 0
             animal_danger_count = 0
@@ -397,7 +442,8 @@ class APPoliceRadarSafetyEngine:
             boxes_dict: Dict[int, np.ndarray] = {}
             lane_assignments: Dict[int, int] = {}
 
-            if not len(boxes) and not self.grabber.has_source:
+            if not len(boxes) and not has_source:
+                model_names = {0:"person", 2:"car", 3:"motorcycle", 5:"bus", 7:"truck", 9:"traffic light", 11:"stop sign", 19:"cow"}
                 v_boxes = [[int(v["x"]), int(v["y"]), int(v["x"]) + 90, int(v["y"]) + 140] for v in
                            self.grabber.sim_vehicles]
                 p_boxes = [[int(p["x"]), int(p["y"]), int(p["x"]) + 40, int(p["y"]) + 60] for p in
@@ -424,6 +470,15 @@ class APPoliceRadarSafetyEngine:
 
             object_counts: Dict[str, int] = {}
             detections: List[Dict[str, Any]] = []
+            vehicle_types = {}
+            direction_alerts = []
+            if has_source:
+                active_ids = self.model.tracker.tracks
+                for store in (self.passages, self.trajectories, self.calculated_speeds, self.vehicle_plates, belt_history):
+                    for expired in store.keys() - active_ids.keys():
+                        del store[expired]
+            people = [box for box, cls_id in zip(boxes.tolist(), class_ids.tolist())
+                      if self._class_name(cls_id, model_names) == "person"]
             detection_rows = zip(boxes.tolist(), track_ids.tolist(), class_ids.tolist(), confidences.tolist())
             for box, track_id, cls_id, confidence in detection_rows:
                 t_id = int(track_id)
@@ -485,52 +540,55 @@ class APPoliceRadarSafetyEngine:
 
                 active_count += 1
                 v_name = self.VEHICLE_CLASSES[obj_name]
+                vehicle_types[t_id] = v_name
                 plate = self._get_or_create_plate(t_id, v_name)
                 boxes_dict[t_id] = np.array([x1, y1, x2, y2], dtype=int)
 
                 if t_id not in self.trajectories:
                     self.trajectories[t_id] = deque(maxlen=25)
 
-                prev_center = self.trajectories[t_id][-1] if len(self.trajectories[t_id]) > 0 else (center_x, center_y)
                 self.trajectories[t_id].append((center_x, center_y))
-                prev_y, curr_y = int(prev_center[1]), center_y
-
-                if (prev_y <= l1_y <= curr_y) or (curr_y <= l1_y <= prev_y):
-                    if t_id not in self.line1_crossings:
-                        self.line1_crossings[t_id] = current_time
-
-                if (prev_y <= l2_y <= curr_y) or (curr_y <= l2_y <= prev_y):
-                    if t_id not in self.line2_crossings:
-                        self.line2_crossings[t_id] = current_time
-
-                if t_id in self.line1_crossings and t_id in self.line2_crossings:
-                    if t_id not in self.calculated_speeds:
-                        t_delta = abs(self.line2_crossings[t_id] - self.line1_crossings[t_id])
-                        if t_delta > 0.06:
-                            computed_speed = float((distance_m / t_delta) * 3.6)
-                            self.calculated_speeds[t_id] = computed_speed
-                            self.total_scanned += 1
-
-                            if computed_speed > speed_limit:
-                                v_type_code = "overspeed_hmv" if v_name in ["lorry", "bus"] else "overspeed_lmv"
-                                self._dispatch_violation(t_id, v_name, v_type_code, computed_speed, annotated_frame,
-                                                         boxes_dict[t_id])
-
-                            if v_name == "bike" and t_id % 3 == 0:
-                                self._dispatch_violation(t_id, v_name, "no_helmet", computed_speed, annotated_frame,
-                                                         boxes_dict[t_id])
-
-                speed_val = self.calculated_speeds.get(t_id, None)
-                cctns_hit = ap_cctns_radar.check_hotlist(plate)
+                passage = self.passages.setdefault(t_id, Passage())
+                was_complete = passage.seconds is not None
+                passage.observe(y2, current_time, (l1_y, l2_y), center_x)
+                wrong_way = passage.wrong_way(direction, divider_x)
+                if wrong_way:
+                    direction_alerts.append(f"Wrong way: {obj_name} #{t_id}")
+                if passage.seconds is not None and not was_complete:
+                    self.total_scanned += 1
+                    if calibrated:
+                        speed = 3.6 * distance_m / passage.seconds
+                        self.calculated_speeds[t_id] = speed
+                        if speed > speed_limit:
+                            code = "overspeed_hmv" if v_name in {"lorry", "bus"} else "overspeed_lmv"
+                            self._dispatch_violation(t_id, v_name, code, speed, annotated_frame, boxes_dict[t_id])
+                speed_val = self.calculated_speeds.get(t_id)
+                belt = "not applicable"
+                if v_name in {"car", "lorry", "bus"}:
+                    observation = self.belt_classifier.assess(raw_bgr, (x1, y1, x2, y2), people, driver_side) if has_source else "unknown"
+                    history = belt_history.setdefault(t_id, deque(maxlen=3))
+                    history.append(observation)
+                    belt = observation if len(history) == 3 and len(set(history)) == 1 else "unknown"
+                detections[-1].update(speed_kmh=round(speed_val, 1) if speed_val is not None else None,
+                                      overspeed=speed_val > speed_limit if speed_val is not None else None,
+                                      wrong_way=wrong_way, driver_seatbelt=belt)
+                cctns_hit = ap_cctns_radar.check_hotlist(plate) if not has_source else None
 
                 if speed_val is not None:
                     is_violator = speed_val > speed_limit
                     box_color = (0, 0, 255) if is_violator or cctns_hit else detection_color(obj_name)
                     vehicle_status = f"Track #{t_id} | {speed_val:.1f} km/h"
+                    if is_violator:
+                        vehicle_status += " | Overspeed"
                 else:
                     box_color = (0, 0, 255) if cctns_hit else detection_color(obj_name)
                     vehicle_status = f"Track #{t_id} | Tracking..."
 
+                if wrong_way:
+                    vehicle_status += " | Wrong way"
+                    box_color = (0, 0, 255)
+                if belt != "not applicable":
+                    vehicle_status += f" | Belt: {belt}"
                 if cctns_hit:
                     vehicle_status += " | HOTLIST HIT"
 
@@ -556,7 +614,7 @@ class APPoliceRadarSafetyEngine:
             for r_alert in risk_alerts:
                 t_id = int(r_alert["track_id"])
                 if t_id in boxes_dict:
-                    self._dispatch_violation(t_id, "car", str(r_alert["type"]), self.calculated_speeds.get(t_id, 45.0),
+                    self._dispatch_violation(t_id, vehicle_types[t_id], str(r_alert["type"]), self.calculated_speeds[t_id],
                                              annotated_frame, boxes_dict[t_id])
 
             incident_alerts = self.incident_detector.evaluate_trajectories(
@@ -565,7 +623,7 @@ class APPoliceRadarSafetyEngine:
             for alert in incident_alerts:
                 t_id = int(alert["track_id"])
                 if t_id in boxes_dict:
-                    self._dispatch_violation(t_id, "car", str(alert["type"]), 0.0, annotated_frame, boxes_dict[t_id])
+                    self._dispatch_violation(t_id, vehicle_types[t_id], str(alert["type"]), 0.0, annotated_frame, boxes_dict[t_id])
 
             signal_telemetry = smart_signal.update_cycle(
                 active_vehicles=active_count,
@@ -584,7 +642,7 @@ class APPoliceRadarSafetyEngine:
             cv2.circle(annotated_frame, (60, 110), 16, sig_color, -1)
             cv2.putText(annotated_frame, sig_label, (85, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.48, sig_color, 2)
 
-            self.active_incidents_list = [str(a["desc"]) for a in (incident_alerts + risk_alerts)]
+            self.active_incidents_list = direction_alerts + [str(a["desc"]) for a in (incident_alerts + risk_alerts)]
             if pedestrian_danger_count > 0:
                 self.active_incidents_list.append("ALERT: Pedestrians Crossing in Traffic Lane")
             if animal_danger_count > 0:
@@ -629,7 +687,10 @@ class APPoliceRadarSafetyEngine:
                     "animals_in_danger": animal_danger_count,
                     "surrounding_objects_count": surrounding_obj_count,
                     "object_counts": dict(sorted(object_counts.items())),
-                    "detections": detections[:100],
+                    "detections": detections,
+                    "speed_calibrated": calibrated,
+                    "travel_direction": direction,
+                    "driver_side": driver_side,
                     "detection_model": os.path.basename(self.model_path),
                     "incidents": self.active_incidents_list,
                     "acoustic": acoustic_data,
@@ -649,6 +710,7 @@ class APPoliceRadarSafetyEngine:
                     "recent_violations": self.violation_events[-8:]
                 }
 
+            minimum_frame_interval = 1 / 30 if has_source else 0.2
             remaining_frame_time = minimum_frame_interval - (time.perf_counter() - t_start)
             if remaining_frame_time > 0:
                 time.sleep(remaining_frame_time)

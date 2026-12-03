@@ -197,7 +197,14 @@
             </section>
 
             <section class="panel-card" id="calibration-controls">
-                <div class="panel-title">Speed Limit & Laser Calibration</div>  
+                <div class="panel-title">Camera calibration</div>
+                <label><input id="speedCalibrated" type="checkbox" onchange="pushSettings()"> I measured the road distance between the lines</label>
+                <label for="travelDirection">Permitted travel across both lines</label>
+                <select id="travelDirection" onchange="pushSettings()"><option value="either">Both directions / unknown</option><option value="down">Line 1 to line 2</option><option value="up">Line 2 to line 1</option><option value="left_up">Left side up, right side down</option><option value="left_down">Left side down, right side up</option></select>
+                <label for="dividerX">Road divider in split-direction view (x pixels)</label>
+                <input id="dividerX" type="number" min="1" max="1279" value="640" onchange="pushSettings()">
+                <label for="driverSide">Driver position in a front-facing view</label>
+                <select id="driverSide" onchange="pushSettings()"><option value="off">Unknown / mixed views</option><option value="left">Image left</option><option value="right">Image right</option></select>
                 <div class="control-row">
                     <label for="confRange">Detection Confidence Threshold <span id="confLabel">30%</span></label>
                     <input type="range" id="confRange" min="15" max="85" step="5" value="30" oninput="pushSettings()">
@@ -208,15 +215,15 @@
                 </div>  
                 <div class="control-row">  
                     <label for="distRange">Calibration Distance <span id="distLabel">20 m</span></label>
-                    <input type="range" id="distRange" min="5" max="60" step="1" value="20" oninput="pushSettings()">  
+                    <input type="range" id="distRange" min="5" max="60" step="1" value="20" oninput="invalidateSpeedCalibration()">  
                 </div>  
                 <div class="control-row">  
                     <label for="l1Range">Trap Line 1 (Y) <span id="l1Label">240 px</span></label>
-                    <input type="range" id="l1Range" min="80" max="450" step="10" value="240" oninput="pushSettings()">  
+                    <input type="range" id="l1Range" min="80" max="450" step="10" value="240" oninput="invalidateSpeedCalibration()">  
                 </div>  
                 <div class="control-row">  
                     <label for="l2Range">Trap Line 2 (Y) <span id="l2Label">520 px</span></label>
-                    <input type="range" id="l2Range" min="400" max="680" step="10" value="520" oninput="pushSettings()">  
+                    <input type="range" id="l2Range" min="400" max="680" step="10" value="520" oninput="invalidateSpeedCalibration()">  
                 </div>  
             </section>
 

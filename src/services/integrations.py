@@ -464,7 +464,9 @@ class PredictiveAccidentPreventionEngine:
 
             xs = [p[0] for p in list(pts)[-10:]]
             lateral_drift = max(xs) - min(xs)
-            speed = speeds_kmh.get(track_id, 40.0)
+            speed = speeds_kmh.get(track_id)
+            if speed is None:
+                continue
 
             if lateral_drift > self.swerve_threshold_px and speed > 35.0:
                 key = f"swerve_{track_id}"
@@ -482,7 +484,9 @@ class PredictiveAccidentPreventionEngine:
         for t_id, box in boxes_dict.items():
             lane = lane_assignments.get(t_id, 2)
             y_center = (box[1] + box[3]) / 2.0
-            spd = speeds_kmh.get(t_id, 45.0)
+            spd = speeds_kmh.get(t_id)
+            if spd is None:
+                continue
             lane_vehicles.setdefault(lane, []).append((t_id, int(y_center), spd, box))
 
         for lane, v_list in lane_vehicles.items():
@@ -1164,6 +1168,7 @@ class DynamicTrafficGrabber:
         self.cap: Optional[cv2.VideoCapture] = None
         self.has_source = False
         self.watchdog = IngestionStreamWatchdog()
+        self.source_version = 0
         self._init_capture(src)
 
         self.frame_queue: queue.Queue = queue.Queue(maxsize=1)
@@ -1183,9 +1188,9 @@ class DynamicTrafficGrabber:
              "plate": "AP 07 AB 1234", "helmet": False}
         ]
         self.sim_crossings: List[SimCrossing] = [
-            {"id_sim": 201, "x": 180.0, "y": 380.0, "vx": 3.0, "c_class": "person", "label": "Pedestrian (M)"},
+            {"id_sim": 201, "x": 180.0, "y": 380.0, "vx": 3.0, "c_class": "person", "label": "Pedestrian"},
             {"id_sim": 202, "x": 1050.0, "y": 420.0, "vx": -2.0, "c_class": "cow", "label": "Cattle Hazard"},
-            {"id_sim": 203, "x": 300.0, "y": 400.0, "vx": 2.0, "c_class": "person", "label": "Pedestrian (F)"}
+            {"id_sim": 203, "x": 300.0, "y": 400.0, "vx": 2.0, "c_class": "person", "label": "Pedestrian"}
         ]
         self.sim_surroundings: List[SimSurrounding] = [
             {"x": 140, "y": 120, "w": 35, "h": 70, "class_name": "traffic light"},
@@ -1225,6 +1230,7 @@ class DynamicTrafficGrabber:
 
     def switch_source(self, new_src: Union[int, str]):
         with self.lock:
+            self.source_version += 1
             self.src = new_src
             self._init_capture(new_src)
 
@@ -1239,28 +1245,35 @@ class DynamicTrafficGrabber:
         while self.running:
             with self.lock:
                 has_src = self.has_source
+                source_version = self.source_version
                 cap_ref = self.cap
-
-            if has_src and cap_ref is not None and cap_ref.isOpened():
-                ret, frame = cap_ref.read()
-                if ret and frame is not None:
-                    self.watchdog.ping()
-                    if frame.shape[1] != self.width or frame.shape[0] != self.height:
-                        frame = cv2.resize(frame, (self.width, self.height))
-                else:
-                    is_local_file = isinstance(self.src, str) and not self.src.startswith(
-                        "rtsp://") and not self.src.isdigit()
-                    if is_local_file:
-                        cap_ref.set(cv2.CAP_PROP_POS_FRAMES, 0.0)
-                        self.watchdog.ping()
-                        time.sleep(0.02)
-                        continue
-
-                    if not self.watchdog.check_health():
-                        time.sleep(self.watchdog.get_backoff())
+                is_file = has_src and isinstance(self.src, str) and os.path.isfile(self.src)
+                timestamp = time.monotonic()
+                ret, frame = False, None
+                if has_src and cap_ref is not None:
+                    ret, frame = cap_ref.read()
+                    timestamp = time.monotonic()
+                    if ret and is_file:
+                        timestamp = cap_ref.get(cv2.CAP_PROP_POS_MSEC) / 1000
+                    elif not ret and is_file:
+                        cap_ref.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    elif not ret and not self.watchdog.check_health():
+                        self.source_version += 1
                         self._init_capture(self.src)
-                    time.sleep(0.01)
+
+            if has_src:
+                if not ret or frame is None:
+                    time.sleep(0.02)
                     continue
+                self.watchdog.ping()
+                if frame.shape[:2] != (self.height, self.width):
+                    height, width = frame.shape[:2]
+                    scale = min(self.width / width, self.height / height)
+                    image = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))))
+                    top = (self.height - image.shape[0]) // 2
+                    left = (self.width - image.shape[1]) // 2
+                    frame = cv2.copyMakeBorder(image, top, self.height - image.shape[0] - top,
+                                               left, self.width - image.shape[1] - left, cv2.BORDER_CONSTANT)
             else:
                 frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
                 frame[:] = (25, 28, 33)
@@ -1317,15 +1330,28 @@ class DynamicTrafficGrabber:
                             (30, 45), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 220, 255), 2)
                 time.sleep(0.033)
 
+            packet = (frame, timestamp, source_version, has_src)
+            if is_file:
+                while self.running and self.source_version == source_version:
+                    try:
+                        self.frame_queue.put(packet, timeout=0.1)
+                        break
+                    except queue.Full:
+                        continue
+                continue
             if self.frame_queue.full():
                 try:
                     self.frame_queue.get_nowait()
                 except queue.Empty:
                     pass
 
-            self.frame_queue.put(frame)
+            self.frame_queue.put(packet)
 
     def get_frame(self, timeout: float = 0.05) -> Optional[np.ndarray]:
+        packet = self.get_packet(timeout)
+        return packet[0] if packet is not None else None
+
+    def get_packet(self, timeout: float = 0.05):
         try:
             return self.frame_queue.get(timeout=timeout)
         except queue.Empty:
@@ -1361,7 +1387,6 @@ class VelocityCollisionIncidentDetector:
             if len(pts) < 6:
                 continue
 
-            dy = int(pts[-1][1]) - int(pts[0][1])
             speed = calculated_speeds.get(track_id, 30.0)
 
             if speed < 3.0:
@@ -1372,16 +1397,6 @@ class VelocityCollisionIncidentDetector:
                         "type": "stalled_vehicle",
                         "track_id": track_id,
                         "desc": f"Vehicle ID #{track_id} STALLED in active corridor"
-                    })
-
-            if dy < -40:
-                key = f"wrongway_{track_id}"
-                if key not in self.active_incidents or (now - self.active_incidents[key] > 15.0):
-                    self.active_incidents[key] = now
-                    alerts.append({
-                        "type": "wrong_side",
-                        "track_id": track_id,
-                        "desc": f"CRITICAL: Wrong-Way Driver Detected (ID #{track_id})"
                     })
 
         t_ids = list(boxes_dict.keys())

@@ -98,6 +98,16 @@ let pc = null;
                 const score = document.createElement('small');
                 const confidence = Number(detection.confidence);
                 score.textContent = Number.isFinite(confidence) ? `${Math.round(confidence * 100)}%` : 'N/A';
+                if (detection.kind === 'vehicle') {
+                    const details = [];
+                    if (Number.isFinite(detection.speed_kmh)) details.push(detection.speed_kmh + ' km/h');
+                    if (detection.overspeed) details.push('Over speed limit');
+                    if (detection.wrong_way) details.push('Wrong way');
+                    if (detection.driver_seatbelt && detection.driver_seatbelt !== 'not applicable') {
+                        details.push('Belt: ' + detection.driver_seatbelt);
+                    }
+                    if (details.length) identity.textContent += ' | ' + details.join(' | ');
+                }
                 item.append(identity, score);
                 list.appendChild(item);
             });
@@ -375,6 +385,10 @@ let pc = null;
                 distance_m: dist,  
                 conf: confidence,
                 line1_y: l1,  
+                calibrated: document.getElementById('speedCalibrated').checked,
+                direction: document.getElementById('travelDirection').value,
+                divider_x: Number(document.getElementById('dividerX').value),
+                driver_side: document.getElementById('driverSide').value,
                 line2_y: l2  
             });  
 
@@ -384,6 +398,17 @@ let pc = null;
                 dataChannel.send(payload);  
             }  
         }  
+
+        function invalidateSpeedCalibration() {
+            document.getElementById('speedCalibrated').checked = false;
+            pushSettings();
+        }
+
+        function resetCameraSettings() {
+            document.getElementById('speedCalibrated').checked = false;
+            document.getElementById('travelDirection').value = 'either';
+            document.getElementById('driverSide').value = 'off';
+        }
 
         async function uploadVideoFile() {  
             const input = document.getElementById('videoFileInput');  
@@ -398,6 +423,7 @@ let pc = null;
                 const resp = await fetch('/api/upload_video', { method: 'POST', body: formData });
                 const result = await resp.json();
                 if (!resp.ok) throw new Error(result.detail || `Upload failed (HTTP ${resp.status}).`);
+                resetCameraSettings();
                 document.getElementById('uploadStatusText').innerText = "Active: " + file.name;
                 document.getElementById('videoSourceStatus').textContent = 'Video source: uploaded video';
             } catch (error) {
@@ -412,6 +438,7 @@ let pc = null;
                 const response = await fetch('/api/switch_source?source=' + encodeURIComponent(mode), { method: 'POST' });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || `Source change failed (HTTP ${response.status}).`);
+                resetCameraSettings();
                 const sourceName = mode === '0' ? 'camera' : 'built-in simulator (demo)';
                 document.getElementById('uploadStatusText').innerText = `Active: ${sourceName}`;
                 document.getElementById('videoSourceStatus').textContent = `Video source: ${sourceName}`;

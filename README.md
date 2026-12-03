@@ -234,13 +234,33 @@ existing `.env` from the ONNX version, change `YOLO_MODEL_PATH` to
 
 The detector uses CPU inference by default, full-frame plus overlapping crop
 passes for larger frames, class-aware NMS to merge crop results, and the
-project's IoU tracker. Cycle/bicycle and rickshaw detections are excluded by
-their class names; motorcycles remain included. YOLO26's standard one-to-many
-detection path is used for accuracy. Live detections are drawn with
-class-colored boxes and class/confidence labels. The COCO checkpoint detects
-general classes such as people, cars, motorcycles, buses, and trucks;
-number-plate OCR and seat-belt classification require separately trained
-compatible model weights and are not provided by the included model.
+project's IoU tracker. All checkpoint classes are retained. The bundled COCO
+weights recognize people, bicycles, motorcycles, cars, trucks and buses.
+The live pipeline also loads a dedicated [auto-rickshaw detector](https://huggingface.co/jashwanthpeddisetty0712/auto-rickshaw-detection-yolov8) from
+`assets/models/autorickshaw.onnx`. On another installation, download the publisher's
+`best.onnx` to that path. The pipeline merges overlapping vehicle predictions before tracking.
+People appear as persons. The supplied weights have no male/female classes.
+
+In Camera calibration, position the two horizontal lines across one road
+corridor. Enter their measured ground distance and confirm the checkbox.
+Video files use media timestamps and cameras use acquisition-time estimates.
+Speeds are averages between lines, based on the bottom of each tracked box.
+Select the permitted direction for a one-way view. For a divided road, select
+the left and right flow directions and align the vertical divider with the roadway.
+A track crossing the two lines on different sides has unknown direction compliance.
+Use the unrestricted setting for curved roads or views without a consistent divider. Calibrate again after switching sources.
+
+For seat-belt review, choose the driver's image side only for a front-facing
+view with a consistent orientation. The classifier needs a single sufficiently
+large person detection inside that side of the vehicle and three consistent
+observations. Unknown is expected for distant, occluded or mixed-view traffic.
+The classifier reports a tentative observation in the overlay and detections API.
+It does not issue seat-belt notices. To install the same local ONNX asset on
+another machine, download [the RISEF model (AGPL-3.0)](https://huggingface.co/RISEF/yolov11s-seatbelt/resolve/main/weights/best.onnx)
+to `assets/models/driver-seatbelt.onnx` (SHA-256
+`bb945fdd1750dc4fdd98b4683a605ac6a1c9c7f4417324faf76b0c1b4f319df2`).
+The [model card](https://huggingface.co/RISEF/yolov11s-seatbelt) describes
+the windshield training data and class imbalance.
 
 ## Indian vehicle registration codes
 

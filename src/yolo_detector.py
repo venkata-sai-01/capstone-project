@@ -74,19 +74,9 @@ class IoUTracker:
 class YOLO26Detector:
     TILE_FRACTION = 0.6
     TILE_SPLIT_THRESHOLD = 1.5
-    EXCLUDED_CLASS_NAMES = {
-        "bicycle",
-        "bicycles",
-        "cycle",
-        "cycles",
-        "tuk tuk",
-        "tuktuk",
-        "three wheeler",
-        "three wheelers",
-        "three wheeled vehicle",
-    }
+    rickshaw_net = None
 
-    def __init__(self, model_path: str | Path, device: str = "cpu"):
+    def __init__(self, model_path: str | Path, device: str = "cpu", rickshaw_path: Path | None = None):
         model_path = Path(model_path)
         if model_path.suffix.lower() != ".pt":
             raise ValueError(
@@ -117,6 +107,27 @@ class YOLO26Detector:
         self.input_height = 640
         self.device = device
         self.tracker = IoUTracker()
+        if rickshaw_path and rickshaw_path.is_file() and not any("rickshaw" in n.lower() for n in self.names):
+            self.rickshaw_net = cv2.dnn.readNetFromONNX(str(rickshaw_path))
+            self.names.append("autorickshaw")
+
+    def _rickshaws(self, frame, threshold):
+        height, width = frame.shape[:2]
+        scale = 640 / max(height, width)
+        resized = cv2.resize(frame, (round(width * scale), round(height * scale)))
+        h, w = resized.shape[:2]
+        left, top = (640 - w) // 2, (640 - h) // 2
+        padded = np.full((640, 640, 3), 114, dtype=np.uint8)
+        padded[top:top+h, left:left+w] = resized
+        self.rickshaw_net.setInput(cv2.dnn.blobFromImage(padded, 1/255, swapRB=True))
+        rows = self.rickshaw_net.forward()[0].T
+        candidates = rows[rows[:, 4] >= threshold]
+        centers = candidates[:, :2] - [left, top]
+        half_size = candidates[:, 2:4] / 2
+        boxes = np.column_stack((centers - half_size, centers + half_size)) / scale
+        boxes = np.clip(boxes, 0, [width, height, width, height])
+        valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
+        return boxes[valid], candidates[valid, 4]
 
     def infer(
         self, frame: np.ndarray, confidence_threshold: float
@@ -144,16 +155,18 @@ class YOLO26Detector:
             if not len(boxes):
                 continue
 
-            keep_mask = np.asarray(
-                [
-                    not self._is_excluded_class(class_id)
-                    for class_id in class_ids
-                ],
-                dtype=bool,
-            )
-            boxes = boxes[keep_mask]
-            class_ids = class_ids[keep_mask]
-            confidences = confidences[keep_mask]
+            # A second crop or the full frame has the rest of objects cut by a
+            # tile boundary. Keeping the fragment can create a second track.
+            interior = np.ones(len(boxes), dtype=bool)
+            if left > 0:
+                interior &= boxes[:, 0] > 2
+            if top > 0:
+                interior &= boxes[:, 1] > 2
+            if right < frame_width:
+                interior &= boxes[:, 2] < right - left - 2
+            if bottom < frame_height:
+                interior &= boxes[:, 3] < bottom - top - 2
+            boxes, class_ids, confidences = boxes[interior], class_ids[interior], confidences[interior]
             if not len(boxes):
                 continue
 
@@ -165,11 +178,33 @@ class YOLO26Detector:
             all_class_ids.append(class_ids)
             all_confidences.append(confidences)
 
+        if self.rickshaw_net is not None:
+            extra_boxes, extra_scores = self._rickshaws(frame, max(0.50, confidence_threshold))
+            if len(extra_boxes):
+                all_boxes.append(extra_boxes)
+                all_class_ids.append(np.full(len(extra_boxes), len(self.names) - 1, dtype=int))
+                all_confidences.append(extra_scores)
         if all_boxes:
             boxes = np.concatenate(all_boxes)
             class_ids = np.concatenate(all_class_ids)
             confidences = np.concatenate(all_confidences)
             kept_indices = self._nms_indices(boxes, class_ids, confidences)
+            if self.rickshaw_net is not None:
+                # One vehicle may be labelled by both models. Resolve close matches
+                # in confidence order while preserving overlapping riders.
+                chosen = []
+                road_classes = {"car", "truck", "bus", "motorcycle", "bicycle"}
+                for index in kept_indices:
+                    name = self.names[class_ids[index]]
+                    if any(
+                        "autorickshaw" in (name, self.names[class_ids[other]])
+                        and (name in road_classes or self.names[class_ids[other]] in road_classes)
+                        and IoUTracker._iou(boxes[index], boxes[other]) >= 0.65
+                        for other in chosen
+                    ):
+                        continue
+                    chosen.append(index)
+                kept_indices = np.asarray(chosen, dtype=int)
             boxes = boxes[kept_indices]
             class_ids = class_ids[kept_indices]
             confidences = confidences[kept_indices]
@@ -180,17 +215,6 @@ class YOLO26Detector:
 
         track_ids = self.tracker.update(boxes, class_ids)
         return boxes.astype(int), track_ids, class_ids, confidences, self.names
-
-    def _is_excluded_class(self, class_id: int) -> bool:
-        if class_id < 0 or class_id >= len(self.names):
-            return False
-        normalized_name = " ".join(
-            self.names[class_id].lower().replace("_", " ").replace("-", " ").split()
-        )
-        return (
-            normalized_name in self.EXCLUDED_CLASS_NAMES
-            or "rickshaw" in normalized_name
-        )
 
     def _inference_regions(
         self, image_shape: tuple[int, int]
