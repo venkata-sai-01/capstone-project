@@ -7,9 +7,33 @@
 1. Start the application with `.\.venv\Scripts\python.exe -m src.main` and open the dashboard URL printed in the terminal. Connect with the local operator token.
 2. Select a short road video and run detection. Pause on a busy frame. Point out a correct vehicle label and inspect an overlapping or distant vehicle for a missed or incorrect detection. Tracking IDs help follow the same vehicle across frames.
 3. Explain the training experiment. The project starts from pretrained YOLO weights and fine-tunes on the Indian Driving Dataset. Its published split contains 33,569 training images, 4,196 validation images and 4,197 held-out test images.
-4. Identify the checkpoint used for the live demo. Once training finishes, compare the baseline and trained detectors on the same held-out images using matching vehicle class names. Report precision, recall and sample counts for cars, motorcycles and autorickshaws. Include one example where the detector made a mistake.
+4. Identify the checkpoint used for the live demo. Use the pilot results below to explain how fine-tuning affected precision and recall, and show the marked example of a missed vehicle.
 
 The automated tests check software behavior. Detector accuracy requires predictions compared with human-labeled objects. Helmet and seatbelt detection each need their own labeled evaluation data.
+
+### Vehicle detection pilot
+
+We compared the pretrained YOLO26n checkpoint with the same model fine-tuned for five epochs on 256 Indian Driving Dataset frames. We reserved another 48 frames from the training split for validation and used the best validation checkpoint. Both models saw the same 128 randomly sampled frames from the dataset's internal test split. The three sets have no byte-identical images. Frames may come from related drives, so these results describe this sample.
+
+| Vehicle | Labeled objects | Pretrained precision | Pretrained recall | Fine-tuned precision | Fine-tuned recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Car | 325 | 75.6% | 46.8% | 57.2% | 49.8% |
+| Motorcycle | 309 | 78.4% | 22.3% | 57.3% | 27.8% |
+| Autorickshaw | 106 | — | 0.0% | — | 0.0% |
+
+Fine-tuning found 10 additional labeled cars and 17 additional motorcycles, while increasing false positives for both. The pretrained model has no autorickshaw class. The pilot learned with that class available but issued zero autorickshaw predictions at 0.25 confidence. Precision is undefined when a model makes zero predictions.
+
+![Yellow box marks a labeled autorickshaw partially hidden behind a silver car in the center of the lane.](reports/idd-pilot/missed-autorickshaw.jpg)
+
+The yellow box marks the dataset annotation for an autorickshaw partially hidden behind the silver car. The fine-tuned checkpoint missed it. Frame from the Indian Driving Dataset, IIIT Hyderabad, YOLO conversion by Mridankan Mandal. The annotation overlay was added for this comparison. [Dataset terms](datasets/indian_driving_dataset_idd/IDDDetectionsYOLODataset/license.md)
+
+Both models used full-frame inference at image size 640, with the same confidence cutoff (0.25) and one-to-one, same-class matching at IoU ≥ 0.50. The comparison measures the two checkpoints independently of the live dashboard's tracking and auxiliary detectors. The pilot used seed 42, training size 320, and batch size 8. The training and validation samples came from the locally available portion of the source training split. [Raw counts and test frames](reports/idd-pilot/comparison.json) · [Exact split membership](reports/idd-pilot/splits.json)
+
+To rerun the comparison with the local pilot files:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.compare_idd_vehicles --data datasets/idd_vehicle_pilot/data.yaml --baseline assets/models/yolo26n.pt --trained runs/indian_vehicle_training/idd_pilot/weights/best.pt --output reports/idd-pilot
+```
 
 ## Advanced feature suite
 

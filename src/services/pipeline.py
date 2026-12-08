@@ -715,6 +715,12 @@ class APPoliceRadarSafetyEngine:
             if remaining_frame_time > 0:
                 time.sleep(remaining_frame_time)
 
+    def latest_vehicle_count(self) -> Optional[int]:
+        with self.lock:
+            if self.latest_annotated_rgb is None:
+                return None
+            return self.telemetry["active_vehicles"]
+
     def get_latest_frame_and_telemetry(self):
         with self.lock:
             frame = self.latest_annotated_rgb.copy() if self.latest_annotated_rgb is not None else None

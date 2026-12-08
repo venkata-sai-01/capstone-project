@@ -360,10 +360,10 @@ class AdvancedTrafficFeatures:
 
     def risk_summary(
         self,
-        violation_rows: Iterable[Dict[str, Any]],
-        telemetry: Optional[Dict[str, Any]] = None,
+        violation_rows: Optional[Iterable[Dict[str, Any]]],
+        vehicle_count: Optional[int] = None,
     ) -> Dict[str, Any]:
-        rows = list(violation_rows)
+        rows = list(violation_rows or [])
         severe = sum(
             1
             for row in rows
@@ -372,16 +372,24 @@ class AdvancedTrafficFeatures:
                 for term in ("184", "collision", "dangerous")
             )
         )
-        density = float((telemetry or {}).get("vehicle_count", len(rows)))
-        score = min(100, int(len(rows) * 2 + severe * 12 + density * 1.5))
-        level = "HIGH" if score >= 70 else "MEDIUM" if score >= 40 else "LOW"
+        score = None
+        level = "Insufficient data"
+        if violation_rows is not None and vehicle_count is not None:
+            score = min(100, int(len(rows) * 2 + severe * 12 + vehicle_count * 1.5))
+            level = "HIGH" if score >= 70 else "MEDIUM" if score >= 40 else "LOW"
         return {
             "risk_score": score,
             "risk_level": level,
-            "violation_count": len(rows),
-            "severe_violation_count": severe,
+            "violation_count": len(rows) if violation_rows is not None else None,
+            "severe_violation_count": severe if violation_rows is not None else None,
+            "vehicle_count": vehicle_count,
             "basis": "Local aggregate heuristic; not validated for accident prevention.",
         }
+
+    @staticmethod
+    def _review_label(value: Any) -> str:
+        label = value.strip().casefold() if isinstance(value, str) else ""
+        return "" if label == "unknown" else label
 
     def record_model_quality(
         self,
@@ -391,6 +399,10 @@ class AdvancedTrafficFeatures:
         predicted: str,
         confidence: float,
     ) -> Dict[str, Any]:
+        actual = self._review_label(actual)
+        predicted = self._review_label(predicted)
+        if not actual or not predicted:
+            raise ValueError("Provide a reviewed actual label and a predicted label.")
         event_id = str(uuid.uuid4())
         recorded_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         connection = _connect_database(self.db_file)
@@ -417,12 +429,15 @@ class AdvancedTrafficFeatures:
         finally:
             connection.close()
         total = len(rows)
-        correct = sum(1 for row in rows if row[0] == row[1])
+        reviewed = [(self._review_label(row[0]), self._review_label(row[1])) for row in rows]
+        reviewed = [(actual, predicted) for actual, predicted in reviewed if actual and predicted]
+        correct = sum(actual == predicted for actual, predicted in reviewed)
         average_confidence = round(sum(float(row[2]) for row in rows) / total, 2) if total else 0.0
         return {
             "total_events": total,
+            "reviewed_examples": len(reviewed),
             "correct_predictions": correct,
-            "accuracy": round(correct / total * 100, 2) if total else 0.0,
+            "accuracy": round(correct / len(reviewed) * 100, 2) if reviewed else None,
             "average_confidence": average_confidence,
         }
 

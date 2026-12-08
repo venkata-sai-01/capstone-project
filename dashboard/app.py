@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 import math
 import sqlite3
 import sys
@@ -8,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
+from urllib.request import Request, urlopen
 
 import pg8000.dbapi
 import streamlit as st
@@ -26,7 +28,7 @@ MAX_ROWS = 1000
 
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
-from src.config import DATABASE_URL
+from src.config import DATABASE_URL, DASHBOARD_API_URL
 from src.auth import AuthenticationConfigurationError, authenticate_token
 from src.services.advanced_features import advanced_features
 
@@ -428,35 +430,40 @@ def render_advanced_features() -> None:
             ))
 
     with tab_risk:
+        url = (DASHBOARD_API_URL or "http://127.0.0.1:8000") + "/api/risk_summary"
+        request = Request(url, headers={"Authorization": f"Bearer {st.session_state.access_token}"})
         try:
-            _, violation_rows, _ = read_violations()
-        except (FileNotFoundError, RuntimeError) as exc:
-            st.error(str(exc))
-            violation_rows = []
-        risk = advanced_features.risk_summary(violation_rows)
-        st.metric("Corridor risk score", f"{risk['risk_score']}/100")
-        st.write(risk)
+            with urlopen(request, timeout=3) as response:
+                risk = json.load(response)
+        except (OSError, ValueError):
+            st.info("Insufficient data. The corridor risk service is unavailable.")
+        else:
+            score = risk["risk_score"]
+            st.metric("Corridor risk score", "Insufficient data" if score is None else f"{score}/100")
+            st.write(risk)
 
     with tab_quality:
         summary = advanced_features.model_quality_summary()
         quality_columns = st.columns(3)
-        quality_columns[0].metric("Accuracy", f"{summary['accuracy']}%")
+        accuracy = summary["accuracy"]
+        quality_columns[0].metric("Accuracy", "Awaiting review" if accuracy is None else f"{accuracy}%")
         quality_columns[1].metric("Average confidence", f"{summary['average_confidence']:.2f}")
-        quality_columns[2].metric("Evaluated events", summary["total_events"])
+        quality_columns[2].metric("Reviewed examples", summary["reviewed_examples"])
         with st.expander("Record model-quality result"):
             camera = st.text_input("Camera", value="Camera 1")
             lighting = st.selectbox("Lighting", ["day", "night", "rain", "fog"])
-            actual = st.selectbox("Actual outcome", ["violation", "no_violation"])
-            predicted = st.selectbox("Predicted outcome", ["violation", "no_violation"])
+            actual = st.selectbox("Reviewed actual outcome", ["violation", "no_violation"], index=None)
+            predicted = st.selectbox("Predicted outcome", ["violation", "no_violation"], index=None)
             confidence = st.slider("Model confidence", 0.0, 1.0, 0.75, key="quality_conf")
-            if st.button("Record result"):
-                st.success(str(advanced_features.record_model_quality(
+            if st.button("Record result", disabled=not (actual and predicted)):
+                advanced_features.record_model_quality(
                     camera,
                     lighting,
                     actual,
                     predicted,
                     confidence,
-                )))
+                )
+                st.rerun()
 
     with tab_privacy:
         st.subheader("Evidence privacy")
@@ -476,6 +483,7 @@ def main() -> None:
     access_token = st.sidebar.text_input(
         "Viewer or operator access token",
         type="password",
+        key="access_token",
         help="Generate tokens with scripts/configure_api_access.py.",
     )
     try:

@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 import os
 import tempfile
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -42,6 +43,33 @@ class ProtectedApiTests(unittest.TestCase):
         response = self.client.get("/api/vahan_lookup", params={"query": "demo"})
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_risk_uses_recorded_violations_and_latest_vehicle_count(self):
+        headers = {"Authorization": f"Bearer {VIEWER_TOKEN}"}
+        engine = SimpleNamespace(latest_vehicle_count=lambda: 4)
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "violations.csv"
+            def risk():
+                return self.client.get("/api/risk_summary", headers=headers).json()
+            with patch("src.main.CSV_LOG_FILE", log), patch("src.main.DATABASE_URL", ""), patch("src.main.pipeline_engine", engine):
+                self.assertEqual(risk()["risk_level"], "Insufficient data")
+                log.write_text("Statutory_Section\n")
+                self.assertEqual(risk()["risk_score"], 6)
+                with log.open("a") as file:
+                    file.write("184 dangerous driving\n")
+                self.assertEqual(risk()["risk_score"], 20)
+                self.assertEqual(risk()["severe_violation_count"], 1)
+                engine.latest_vehicle_count = lambda: None
+                self.assertIsNone(risk()["risk_score"])
+                self.assertEqual(risk()["violation_count"], 1)
+
+    def test_quality_rejects_missing_or_unreviewed_labels(self):
+        headers = {"Authorization": f"Bearer {OPERATOR_TOKEN}"}
+        for body in ({}, {"actual": None, "predicted": None},
+                     {"actual": " UNKNOWN ", "predicted": "car"}, {"actual": "car", "predicted": ""}):
+            with self.subTest(body=body):
+                response = self.client.post("/api/model_quality", headers=headers, json=body)
+                self.assertEqual(response.status_code, 422)
 
     def test_removed_quantum_endpoints_are_not_registered(self) -> None:
         paths = app.openapi()["paths"]

@@ -16,6 +16,7 @@ import uuid
 import math
 from collections import deque
 from contextlib import asynccontextmanager
+from contextlib import closing
 from datetime import datetime
 from fractions import Fraction
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple, TypedDict, Union
@@ -24,6 +25,8 @@ from urllib.parse import unquote, urlparse
 import aiohttp
 import cv2
 import numpy as np
+import pg8000.dbapi
+from pydantic import BaseModel, Field
 import uvicorn
 from aiortc import MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
 from aiortc.contrib.media import MediaRelay
@@ -900,28 +903,40 @@ async def api_review_appeal(appeal_id: str, request: Request):
 
 
 @app.get("/api/risk_summary")
-async def api_risk_summary():
-    return JSONResponse(
-        advanced_features.risk_summary(
-            violation_rows=[],
-            telemetry={},
-        )
-    )
+def api_risk_summary():
+    rows = None
+    try:
+        if DATABASE_URL:
+            with closing(_connect_database("traffic_registry.db")) as connection:
+                cursor = connection.cursor()
+                cursor.execute("SELECT statutory_section FROM traffic_violations")
+                rows = [{"Statutory_Section": row[0]} for row in cursor.fetchall()]
+        else:
+            with open(CSV_LOG_FILE, newline="", encoding="utf-8-sig") as source:
+                reader = csv.DictReader(source)
+                if "Statutory_Section" in (reader.fieldnames or []):
+                    rows = [{"Statutory_Section": row["Statutory_Section"]} for row in reader]
+    except (OSError, csv.Error, UnicodeError, pg8000.dbapi.Error):
+        pass  # A missing input is reported separately from a measured zero.
+    engine = pipeline_engine
+    vehicle_count = engine.latest_vehicle_count() if engine is not None else None
+    return advanced_features.risk_summary(rows, vehicle_count)
+
+
+class ModelQualityReview(BaseModel):
+    actual: str
+    predicted: str
+    camera: str = "default"
+    lighting: str = "unknown"
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
 @app.post("/api/model_quality")
-async def api_record_model_quality(request: Request):
-    data = await request.json()
-    confidence = max(0.0, min(1.0, float(data.get("confidence", 0.0))))
-    return JSONResponse(
-        advanced_features.record_model_quality(
-            camera=str(data.get("camera", "default")),
-            lighting=str(data.get("lighting", "unknown")),
-            actual=str(data.get("actual", "unknown")),
-            predicted=str(data.get("predicted", "unknown")),
-            confidence=confidence,
-        )
-    )
+def api_record_model_quality(review: ModelQualityReview):
+    try:
+        return advanced_features.record_model_quality(**review.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/model_quality")

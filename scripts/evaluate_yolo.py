@@ -17,7 +17,9 @@ IMAGE_EXTENSIONS = {".bmp", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
 IOU_THRESHOLDS = tuple(round(0.5 + index * 0.05, 2) for index in range(10))
 
 
-def load_yolo_labels(label_path: Path, image_shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+def load_yolo_labels(
+    label_path: Path, image_shape: tuple[int, int], *, edge_tolerance_pixels: float = 0.0
+) -> tuple[np.ndarray, np.ndarray]:
     height, width = image_shape
     boxes: list[list[float]] = []
     class_ids: list[int] = []
@@ -40,10 +42,10 @@ def load_yolo_labels(label_path: Path, image_shape: tuple[int, int]) -> tuple[np
             or not 0.0 <= center_y <= 1.0
             or not 0.0 < box_width <= 1.0
             or not 0.0 < box_height <= 1.0
-            or center_x - box_width / 2 < 0.0
-            or center_y - box_height / 2 < 0.0
-            or center_x + box_width / 2 > 1.0
-            or center_y + box_height / 2 > 1.0
+            or center_x - box_width / 2 < -edge_tolerance_pixels / width
+            or center_y - box_height / 2 < -edge_tolerance_pixels / height
+            or center_x + box_width / 2 > 1.0 + edge_tolerance_pixels / width
+            or center_y + box_height / 2 > 1.0 + edge_tolerance_pixels / height
         ):
             raise ValueError(f"{label_path}:{line_number}: invalid normalized YOLO label.")
 
@@ -57,7 +59,9 @@ def load_yolo_labels(label_path: Path, image_shape: tuple[int, int]) -> tuple[np
             ]
         )
 
-    return np.asarray(boxes, dtype=np.float32).reshape(-1, 4), np.asarray(class_ids, dtype=np.int64)
+    boxes_xyxy = np.asarray(boxes, dtype=np.float32).reshape(-1, 4)
+    np.clip(boxes_xyxy, 0, [width, height, width, height], out=boxes_xyxy)
+    return boxes_xyxy, np.asarray(class_ids, dtype=np.int64)
 
 
 def box_iou(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
