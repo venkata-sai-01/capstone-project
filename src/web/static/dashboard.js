@@ -1,4 +1,64 @@
-let pc = null;  
+const pilotPanel = document.getElementById('pilot-results');
+const pilotButton = document.getElementById('pilotAsk');
+let pilotFrameId;
+
+document.querySelector('a[href="#pilot-results"]').addEventListener('click', () => {
+    pilotPanel.open = true;
+});
+pilotPanel.addEventListener('toggle', async () => {
+    if (!pilotPanel.open || pilotFrameId) return;
+    const summary = document.getElementById('pilotSummary');
+    try {
+        const response = await fetch(new URL('/pilot/source/metrics', location.origin).href);
+        if (!response.ok) throw new Error('Pilot results could not be loaded.');
+        const report = await response.json();
+        const example = report.fine_tuned_miss;
+        const row = report.fine_tuned.classes[example.class];
+        summary.textContent = `Across ${report.frames.length} test frames, the fine-tuned model detected ${row.matched} of ${row.labeled} labeled ${example.class}s at confidence ${report.confidence}. The yellow box shows the dataset annotation.`;
+        pilotFrameId = example.frame;
+        pilotButton.disabled = false;
+    } catch {
+        summary.textContent = 'Pilot results are unavailable. Reopen this section to retry.';
+    }
+});
+document.getElementById('pilotForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const question = document.getElementById('pilotQuestion').value.trim();
+    const output = document.getElementById('pilotAnswer');
+    if (!question || !pilotFrameId || pilotButton.disabled) return;
+    pilotButton.disabled = true;
+    output.textContent = 'Checking the pilot evidence…';
+    try {
+        const response = await fetch('/api/pilot/ask', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({example_id: pilotFrameId, question})
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Unable to retrieve an answer.');
+        const answer = document.createElement('p');
+        answer.textContent = result.answer;
+        const mode = document.createElement('small');
+        mode.textContent = result.mode;
+        const list = document.createElement('ul');
+        for (const source of result.sources) {
+            const item = document.createElement('li');
+            const link = document.createElement('a');
+            link.href = source.url;
+            link.textContent = source.text;
+            link.target = '_blank';
+            link.rel = 'noopener';
+            item.append(link);
+            list.append(item);
+        }
+        output.replaceChildren(answer, mode, list);
+    } catch (error) {
+        output.textContent = error.message;
+    } finally {
+        pilotButton.disabled = false;
+    }
+});
+
+let pc = null;
         let ws = null;  
         let dataChannel = null;  
 
@@ -35,9 +95,6 @@ let pc = null;
                     overview.deployment_class === 'local_prototype' ? 'Prototype running' : 'Operational';
                 document.getElementById('overviewSignalMode').innerText = overview.system_summary?.adaptive_signal ? 'Adaptive' : 'Manual';
                 document.getElementById('overviewSignalStatus').innerText = 'Local simulation only';
-                const riskLevel = document.getElementById('valRisk').innerText || '0%';
-                document.getElementById('overviewRiskLevel').innerText = riskLevel;
-                document.getElementById('overviewRiskStatus').innerText = 'Unvalidated local heuristic';
                 document.getElementById('overviewDispatchMode').innerText = overview.database ? overview.database.toUpperCase() : 'DATABASE';
                 document.getElementById('overviewDispatchStatus').innerText = 'Local records; no external dispatch';
             } catch (error) {
@@ -136,33 +193,25 @@ let pc = null;
 
         function applyTelemetry(data) {  
             if (!data) return;  
-            document.getElementById('valFps').innerText = (data.fps || 0).toFixed(1);  
-            document.getElementById('valPassed').innerText = data.total_passed || 0;  
-            document.getElementById('valViolations').innerText = data.total_violations || 0;  
+            document.getElementById('valFps').innerText = Number.isFinite(data.fps) ? data.fps.toFixed(1) : 'Waiting for data';  
+            document.getElementById('valPassed').innerText = data.total_passed ?? 'Waiting for data';  
+            document.getElementById('valViolations').innerText = data.total_violations ?? 'Waiting for data';  
             renderDetections(data);
 
-            const risk = data.predictive_risk_score || 0;  
-            document.getElementById('overviewRiskLevel').innerText = `${risk.toFixed(0)}%`;
-            document.getElementById('overviewRiskStatus').innerText =
-                risk > 70 ? 'Unvalidated demo heuristic · high score' :
-                    risk > 40 ? 'Unvalidated demo heuristic · elevated score' :
-                        'Unvalidated local heuristic';
-            document.getElementById('valRisk').innerText = risk.toFixed(0) + "%";  
-            document.getElementById('riskFillBar').style.width = Math.max(5, risk) + "%";  
-            const riskLabel = document.getElementById('riskScoreLabel');  
-            if (risk > 70) {  
-                riskLabel.innerText = risk + "% (CRITICAL RISK)";  
-                riskLabel.style.color = "var(--accent-red)";  
-                document.getElementById('valRisk').style.color = "var(--accent-red)";  
-            } else if (risk > 40) {  
-                riskLabel.innerText = risk + "% (ELEVATED)";  
-                riskLabel.style.color = "var(--accent-gold)";  
-                document.getElementById('valRisk').style.color = "var(--accent-gold)";  
-            } else {  
-                riskLabel.innerText = risk + "% (NORMAL)";  
-                riskLabel.style.color = "var(--accent-green)";  
-                document.getElementById('valRisk').style.color = "var(--accent-green)";  
-            }  
+            const risk = data.predictive_risk_score;
+            const hasRisk = Number.isFinite(risk);
+            const riskValue = hasRisk ? risk.toFixed(0) + '%' : 'Waiting for data';
+            const level = risk > 70 ? 'HIGH' : risk > 40 ? 'ELEVATED' : 'NORMAL';
+            const color = !hasRisk ? 'var(--text-muted)' : risk > 70 ? 'var(--accent-red)' :
+                risk > 40 ? 'var(--accent-gold)' : 'var(--accent-green)';
+            document.getElementById('overviewRiskLevel').textContent = riskValue;
+            const riskCard = document.getElementById('valRisk');
+            riskCard.textContent = riskValue;
+            riskCard.style.color = color;
+            const riskLabel = document.getElementById('riskScoreLabel');
+            riskLabel.textContent = hasRisk ? riskValue + ' (' + level + ')' : riskValue;
+            riskLabel.style.color = color;
+            document.getElementById('riskFillBar').style.width = (hasRisk ? Math.min(100, Math.max(0, risk)) : 0) + '%';
 
             if (data.traffic_signal) {  
                 const sigVal = document.getElementById('valSignal');  
@@ -281,31 +330,56 @@ let pc = null;
         window.startDashboardTelemetry = initWebSocket;
         if (window.TRAFFIC_AUTH_TOKEN || window.TRAFFIC_LOCAL_DEMO_NO_AUTH) initWebSocket();
 
-        async function toggleStream() {  
-            const btn = document.getElementById('streamBtn');  
-            if (pc) {  
-                pc.close();  
-                pc = null;  
-                dataChannel = null;
-                document.getElementById('streamVideo').srcObject = null;
-                btn.innerText = "Start WebRTC Radar Stream";  
-                btn.style.background = "var(--primary)";  
-                return;  
-            }  
+        const streamVideo = document.getElementById('streamVideo');
+        const streamButton = document.getElementById('streamBtn');
+        const streamPlaceholder = document.getElementById('streamPlaceholder');
+        const streamStatus = document.getElementById('streamStatus');
 
-            btn.disabled = true;  
-            btn.innerText = "Connecting WebRTC...";  
+        function showStreamState(placeholder, message) {
+            streamPlaceholder.textContent = placeholder;
+            streamPlaceholder.hidden = !placeholder;
+            streamStatus.textContent = message;
+        }
 
+        function endStream(placeholder, message) {
+            const connection = pc;
+            pc = null;
+            if (connection) connection.close();
+            dataChannel = null;
+            streamVideo.srcObject = null;
+            streamButton.disabled = false;
+            streamButton.textContent = 'Start stream';
+            showStreamState(placeholder, message);
+        }
+
+        streamVideo.addEventListener('playing', () => {
+            if (pc && streamVideo.srcObject) showStreamState('', 'Stream is live.');
+        });
+
+        async function toggleStream() {
+            if (pc) {
+                endStream('Stream is off', 'Stream stopped. Start it again when ready.');
+                return;
+            }
+            streamButton.disabled = true;
+            streamButton.textContent = 'Connecting...';
+            showStreamState('Connecting...', 'Connecting to the video source.');
+            let connection;
             try {
                 pc = new RTCPeerConnection({
                     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
                 });
-                const connection = pc;
+                connection = pc;
+                connection.onconnectionstatechange = () => {
+                    if (pc === connection && connection.connectionState === 'failed') {
+                        endStream('Connection lost', 'The connection failed. Start the stream to reconnect.');
+                    }
+                };
                 dataChannel = connection.createDataChannel('telemetry');
 
                 connection.ontrack = (event) => {
-                    const video = document.getElementById('streamVideo');
-                    video.srcObject = event.streams && event.streams[0]
+                    if (pc !== connection) return;
+                    streamVideo.srcObject = event.streams && event.streams[0]
                         ? event.streams[0]
                         : new MediaStream([event.track]);
                 };
@@ -348,16 +422,13 @@ let pc = null;
                 }
                 await connection.setRemoteDescription(await resp.json());
 
-                btn.disabled = false;
-                btn.innerText = "Stop Radar Stream";
-                btn.style.background = "#ef4444";
+                if (pc !== connection) return;
+                streamButton.disabled = false;
+                streamButton.textContent = 'Stop stream';
+                if (!streamPlaceholder.hidden) showStreamState('Waiting for video...', 'Connected. Waiting for the first frame.');
             } catch (error) {
-                if (pc) pc.close();
-                pc = null;
-                dataChannel = null;
-                btn.disabled = false;
-                btn.innerText = "Start WebRTC Radar Stream";
-                btn.style.background = "var(--primary)";
+                if (connection && pc !== connection) return;
+                endStream('Stream unavailable', error.message || 'Unable to connect. Try starting the stream again.');
                 console.error('Unable to start WebRTC stream', error);
             }
         }  

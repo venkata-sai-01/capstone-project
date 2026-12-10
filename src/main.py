@@ -88,6 +88,7 @@ if __package__:
         evpp_engine, weather_engine, emission_auditor,
     )
     from src.services.advanced_features import advanced_features
+    from src.services import pilot_assistant
     from src.services.india_vehicle_codes import validate_driver_name
     from src.web.pages import (
         DASHBOARD_STATIC_DIR,
@@ -120,6 +121,7 @@ else:
         evpp_engine, weather_engine, emission_auditor,
     )
     from services.advanced_features import advanced_features
+    from services import pilot_assistant
     from services.india_vehicle_codes import validate_driver_name
     from web.pages import (
         DASHBOARD_STATIC_DIR,
@@ -921,6 +923,35 @@ def api_risk_summary():
     engine = pipeline_engine
     vehicle_count = engine.latest_vehicle_count() if engine is not None else None
     return advanced_features.risk_summary(rows, vehicle_count)
+
+
+@dashboard_app.get("/pilot/source/{source}")
+def pilot_source(source: str):
+    if source == "notes":
+        return Response(pilot_assistant.pilot_notes(), media_type="text/plain")
+    files = {"frame": "missed-autorickshaw.jpg", "metrics": "comparison.json"}
+    if source not in files or not (pilot_assistant.REPORT / files[source]).is_file():
+        raise HTTPException(404, "Pilot source unavailable")
+    return FileResponse(pilot_assistant.REPORT / files[source])
+
+
+class PilotQuestion(BaseModel):
+    example_id: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=600)
+
+
+@app.post("/api/pilot/ask")
+def ask_pilot(body: PilotQuestion):
+    if not body.question.strip():
+        raise HTTPException(422, "Enter a question about the pilot.")
+    try:
+        return pilot_assistant.answer(body.example_id, body.question.strip())
+    except KeyError as exc:
+        if exc.args == ("Unknown pilot example",):
+            raise HTTPException(404, "Unknown pilot example") from exc
+        raise HTTPException(503, "Pilot results unavailable") from exc
+    except (OSError, ValueError, IndexError, StopIteration) as exc:
+        raise HTTPException(503, "Pilot evidence unavailable") from exc
 
 
 class ModelQualityReview(BaseModel):

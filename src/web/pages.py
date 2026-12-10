@@ -373,7 +373,7 @@ def build_dashboard_page(api_url, api_interface_url, local_demo_no_auth=False):
     dashboard_html = _load_dashboard_template()
     if local_demo_no_auth:
         access_start = dashboard_html.index('            <label for="dashboardAccessToken"')
-        access_end = dashboard_html.index('            <div class="badge-radar" id="databaseStatusBadge"', access_start)
+        access_end = dashboard_html.index('        </div>', access_start)
         dashboard_html = (
             dashboard_html[:access_start]
             + '            <span id="dashboardAccessStatus" role="status">UNAUTHENTICATED LOCAL-ONLY DEMO — no API token required.</span>\n'
@@ -441,7 +441,7 @@ document.addEventListener('DOMContentLoaded', () => {{
         window.setDashboardAccessMessage('Unauthenticated local-only demo mode is active.');
         if (window.startDashboardTelemetry) window.startDashboardTelemetry();
     }} else {{
-        window.setDashboardAccessMessage('Connect with a viewer or operator token. The token is held only in this page until it is closed or refreshed.');
+        window.setDashboardAccessMessage('Enter a viewer or operator token. It is held only in this page.');
     }}
 }});
 const dashboardFetch = window.fetch.bind(window);

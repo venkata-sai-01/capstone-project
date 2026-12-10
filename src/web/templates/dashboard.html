@@ -11,8 +11,8 @@
     <a class="skip-link" href="#dashboardMain">Skip to dashboard controls</a>
     <header class="header">  
         <div class="header-title">  
-            <h1>Real-Time Multi-Hazard Traffic Surveillance and Automated e-Challan System using Edge YOLO and WebRTC</h1>  
-            <p>Local traffic-safety prototype with computer-vision demos. No government, emergency-service, or physical traffic-signal connection.</p>
+            <h1>Traffic safety dashboard</h1>  
+            <p>Local prototype with simulated enforcement and signals.</p>
         </div>  
         <div class="header-badges">  
             <a class="api-explorer-link" href="#" id="apiExplorerLink">API EXPLORER</a>
@@ -20,57 +20,80 @@
             <input id="dashboardAccessToken" type="password" autocomplete="off" placeholder="Viewer or operator token" onkeydown="if(event.key==='Enter') setDashboardAccessToken()" style="max-width: 190px;">
             <button type="button" class="api-explorer-link" onclick="setDashboardAccessToken()">Connect</button>
             <span id="dashboardAccessStatus" role="status" aria-live="polite" style="color: var(--accent-gold); font-size: .75rem;">Connect with the operator token from .env for uploads, streams, and controls. Restart the API after rotating tokens.</span>
-            <div class="badge-radar" id="databaseStatusBadge">DATABASE: CHECKING</div>
-            <div class="badge-blockchain" id="blockchainStatusBadge">  
-                LOCAL HASH-LINKED LEDGER: CHECKING
-            </div>  
-            <div class="badge-radar">  
-                <div class="badge-pulse"></div>  
-                DASHBOARD: LOCAL PROTOTYPE  
-            </div>  
-        </div>  
-    </header>  
-
-    <section class="system-overview" aria-label="System overview">
-        <div class="overview-card">
-            <div class="overview-label">AI Stack</div>
-            <div class="overview-value" id="overviewAiStack">YOLO / Edge Vision</div>
-            <div class="overview-delta" id="overviewAiStatus">Local prototype</div>
         </div>
-        <div class="overview-card">
-            <div class="overview-label">Signal Control</div>
-            <div class="overview-value" id="overviewSignalMode">Adaptive</div>
-            <div class="overview-delta" id="overviewSignalStatus">Local simulation only</div>
-        </div>
-        <div class="overview-card">
-            <div class="overview-label">Risk Envelope</div>
-            <div class="overview-value" id="overviewRiskLevel">NORMAL</div>
-            <div class="overview-delta" id="overviewRiskStatus">Unvalidated local heuristic</div>
-        </div>
-        <div class="overview-card">
-            <div class="overview-label">Records Storage</div>
-            <div class="overview-value" id="overviewDispatchMode">CHECKING</div>
-            <div class="overview-delta" id="overviewDispatchStatus">Local records; no external dispatch</div>
-        </div>
-    </section>
-
-    <p class="prototype-notice" role="note">
-        <strong>Prototype / demo data:</strong> generated plates and registry results are simulated. Challans, signal control, citizen reports, and SOS are local demo features; no government, emergency-service, or physical traffic-signal system is contacted.
-    </p>
-
-    <nav class="dashboard-nav" aria-label="Dashboard sections">
-        <a href="#live-view">Live view</a>
-        <a href="#source-controls">Video source</a>
-        <a href="#citizen-reports">Citizen demo</a>
-        <a href="#calibration-controls">Calibration</a>
-        <a href="#violation-records">Demo records</a>
-    </nav>
+    </header>
 
     <main class="dashboard-layout" id="dashboardMain">  
         <section class="main-viewport" aria-label="Live traffic monitoring">  
-            <div class="video-container" id="live-view">  
-                <video id="streamVideo" autoplay playsinline muted aria-label="Live traffic video stream"></video>  
-            </div>  
+            <section class="stream-panel" id="live-view" aria-labelledby="streamHeading">
+                <div class="stream-toolbar">
+                    <h2 id="streamHeading">Live traffic view</h2>
+                    <button id="streamBtn" type="button" class="btn-primary" aria-controls="streamVideo" onclick="toggleStream()">Start stream</button>
+                </div>
+                <div class="video-container">  
+                    <video id="streamVideo" autoplay playsinline muted aria-label="Live traffic video stream"></video>
+                    <p class="stream-placeholder" id="streamPlaceholder" aria-hidden="true">Stream is off</p>
+                </div>
+                <div class="stream-footer">
+                    <span id="streamStatus" role="status">Start the stream to see the current video source.</span>
+                    <a href="#source-controls">Change video source</a>
+                </div>
+            </section>  
+
+            <nav class="dashboard-nav" aria-label="Dashboard sections">
+                <a href="#live-view">Live view</a>
+                <a href="#pilot-results">Pilot results</a>
+                <a href="#source-controls">Video source</a>
+                <a href="#citizen-reports">Citizen demo</a>
+                <a href="#calibration-controls">Calibration</a>
+                <a href="#violation-records">Demo records</a>
+            </nav>
+
+            <details class="panel-card system-details" id="pilot-results">
+                <summary>Vehicle detection pilot results</summary>
+                <p id="pilotSummary" role="status"></p>
+                <a href="/pilot/source/frame" target="_blank" rel="noopener"><img src="/pilot/source/frame" loading="lazy" width="480" style="max-width:100%;height:auto" alt="Human annotation around the missed autorickshaw behind a silver car"></a>
+                <form id="pilotForm">
+                    <label for="pilotQuestion">Ask about the missed autorickshaw or the pilot results</label>
+                    <input id="pilotQuestion" required maxlength="600" placeholder="Was the miss caused by the silver car blocking it?">
+                    <button class="btn-primary" id="pilotAsk" disabled>Ask about this result</button>
+                </form>
+                <div id="pilotAnswer" aria-live="polite"></div>
+            </details>
+            <details class="panel-card system-details">
+                <summary>System status</summary>
+                <section class="system-overview" aria-label="System overview">
+                    <div class="overview-card">
+                        <div class="overview-label">AI Stack</div>
+                        <div class="overview-value" id="overviewAiStack">YOLO / Edge Vision</div>
+                        <div class="overview-delta" id="overviewAiStatus">Local prototype</div>
+                    </div>
+                    <div class="overview-card">
+                        <div class="overview-label">Signal Control</div>
+                        <div class="overview-value" id="overviewSignalMode">Waiting for data</div>
+                        <div class="overview-delta" id="overviewSignalStatus">Local simulation only</div>
+                    </div>
+                    <div class="overview-card">
+                        <div class="overview-label">Estimated risk</div>
+                        <div class="overview-value" id="overviewRiskLevel">Waiting for data</div>
+                        <div class="overview-delta" id="overviewRiskStatus">Unvalidated local heuristic</div>
+                    </div>
+                    <div class="overview-card">
+                        <div class="overview-label">Records Storage</div>
+                        <div class="overview-value" id="overviewDispatchMode">CHECKING</div>
+                        <div class="overview-delta" id="overviewDispatchStatus">Local records; no external dispatch</div>
+                    </div>
+                </section>
+                <div class="system-badges">
+                    <div class="badge-radar" id="databaseStatusBadge">DATABASE: CHECKING</div>
+                    <div class="badge-blockchain" id="blockchainStatusBadge">  
+                        LOCAL HASH-LINKED LEDGER: CHECKING
+                    </div>
+                </div>
+                <p class="prototype-notice" role="note">
+                    <strong>Prototype / demo data:</strong> generated plates and registry results are simulated. Challans, signal control, citizen reports, and SOS are local demo features; no government, emergency-service, or physical traffic-signal system is contacted.
+                </p>
+            </details>
 
             <div class="panel-card detection-panel">
                 <div class="panel-title">
@@ -90,23 +113,23 @@
 
             <div class="hud-grid">  
                 <div class="hud-card">  
-                    <div class="hud-val" id="valFps">0.0</div>  
-                    <div class="hud-label">FPS / Latency</div>  
+                    <div class="hud-val" id="valFps">Waiting for data</div>  
+                    <div class="hud-label">Frame rate (FPS)</div>  
                 </div>  
                 <div class="hud-card">  
-                    <div class="hud-val" id="valPassed" style="color: var(--accent-cyan);">0</div>  
+                    <div class="hud-val" id="valPassed" style="color: var(--accent-cyan);">Waiting for data</div>  
                     <div class="hud-label">Vehicles Scanned</div>  
                 </div>  
                 <div class="hud-card">  
-                    <div class="hud-val" id="valRisk" style="color: var(--accent-green);">0%</div>  
-                    <div class="hud-label">Predictive Risk</div>  
+                    <div class="hud-val" id="valRisk" style="color: var(--accent-green);">Waiting for data</div>  
+                    <div class="hud-label">Estimated risk</div>  
                 </div>  
                 <div class="hud-card">  
-                    <div class="hud-val" id="valSignal" style="color: var(--accent-green);">GREEN</div>  
+                    <div class="hud-val" id="valSignal" style="color: var(--accent-green);">Waiting for data</div>  
                     <div class="hud-label">Smart Signal</div>  
                 </div>  
                 <div class="hud-card">  
-                    <div class="hud-val" id="valViolations" style="color: var(--accent-gold);">0</div>  
+                    <div class="hud-val" id="valViolations" style="color: var(--accent-gold);">Waiting for data</div>  
                     <div class="hud-label">Local hash-linked records</div>  
                 </div>  
             </div>  
@@ -114,7 +137,7 @@
             <div class="panel-card">  
                 <div class="panel-title">  
                     <span>Unvalidated local risk heuristic</span>  
-                    <span id="riskScoreLabel" style="font-family:'JetBrains Mono'; color:var(--accent-green);">5% (NORMAL)</span>  
+                    <span id="riskScoreLabel" style="font-family:'JetBrains Mono'; color:var(--accent-green);">Waiting for data</span>  
                 </div>  
                 <div class="risk-gauge">  
                     <div class="risk-fill" id="riskFillBar"></div>  
@@ -126,13 +149,13 @@
 
             <div class="panel-card weather-summary" style="display: flex; justify-content: space-between; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem;">  
                 <div>  
-                    <strong>WEATHER VISIBILITY:</strong> <span id="weatherText" style="color: var(--accent-cyan);">95% (Clear)</span>  
+                    <strong>WEATHER VISIBILITY:</strong> <span id="weatherText" style="color: var(--accent-cyan);">Waiting for data</span>  
                 </div>  
                 <div>  
-                    <strong>ADVISORY LIMIT:</strong> <span id="advisoryLimitText" style="color: var(--accent-gold);">60 km/h</span>  
+                    <strong>ADVISORY LIMIT:</strong> <span id="advisoryLimitText" style="color: var(--accent-gold);">Waiting for data</span>  
                 </div>  
                 <div>  
-                    <strong>CORRIDOR CO2:</strong> <span id="co2Text" style="color: var(--accent-green);">0.0 kg</span>  
+                    <strong>CORRIDOR CO2:</strong> <span id="co2Text" style="color: var(--accent-green);">Waiting for data</span>  
                 </div>  
             </div>  
 
@@ -140,7 +163,7 @@
 
         <aside class="sidebar-panel" aria-label="Dashboard controls and demo records">  
             <section class="panel-card" id="source-controls">  
-                <div class="panel-title">Video Feed & Live Stream</div>  
+                <div class="panel-title">Video source</div>  
                 <p class="source-status" id="videoSourceStatus" role="status" aria-live="polite">Video source: checking…</p>
                 <div class="status-badge" id="rtoStatusText" role="status">e-Challan: sandbox simulation; no government connection</div>
                 <label class="upload-box" for="videoFileInput">
@@ -151,14 +174,13 @@
                     <button class="btn-primary" style="font-size:0.85rem;" onclick="switchSourceMode('0')">Use Camera</button>  
                     <button class="btn-primary btn-secondary" style="font-size:0.85rem; margin-top:0;" onclick="switchSourceMode('sim')">Use Simulator</button>  
                 </div>  
-                <button id="streamBtn" class="btn-primary" style="margin-top:0.6rem;" onclick="toggleStream()">Start WebRTC Radar Stream</button>  
             </section>  
 
             <section class="panel-card">
                 <div class="panel-title">Local Simulated Adaptive Signal</div>
                 <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; margin-bottom: 0.5rem;">  
                     <span>Adaptive Density Timing:</span>  
-                    <strong style="color: var(--accent-cyan);" id="adaptiveModeText">ENABLED</strong>  
+                    <strong style="color: var(--accent-cyan);" id="adaptiveModeText">Waiting for data</strong>  
                 </div>  
                 <div class="action-row">  
                     <button class="btn-primary" style="font-size: 0.75rem; padding: 0.4rem;" onclick="setSignalOverride('GREEN')">Force Green</button>  
@@ -234,10 +256,10 @@
                 </div>  
                 <div class="violation-table" id="violationLogBox">  
                     <div style="color: var(--text-muted); padding: 0.5rem;">Scanning highway traffic corridor...</div>  
-                </section>
-            </aside>
-        </main>
-    </div>  
+                </div>
+            </section>
+        </aside>
+    </main>  
 
     <script src="/static/dashboard.js" defer></script>  
 </body>  

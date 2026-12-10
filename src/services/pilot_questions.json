@@ -1,0 +1,12 @@
+{
+  "precision": ["what is the precision", "what fraction of predictions were correct", "positive predictive value", "how precise was the detector", "compare precision scores"],
+  "recall": ["did recall improve", "what is the detection recall", "what percentage of labeled vehicles were found", "sensitivity of the detector", "compare recall scores"],
+  "false_positives": ["how many false positives", "number of false alarms", "count incorrect predictions", "how many extra detections were wrong", "how often did it raise a false alarm"],
+  "false_negatives": ["number of false negatives", "how many vehicles did it miss", "count the missed vehicles", "how many labeled objects went undetected", "number of ground truth objects missed"],
+  "matched": ["how many did it find", "how many were detected correctly", "number of matches", "count true positives", "how many did it correctly detect", "how many more objects were found after tuning"],
+  "predicted": ["number of predictions", "how many boxes did it predict", "total predicted detections", "how many predictions were issued", "count all predicted boxes"],
+  "labeled": ["how many were labeled", "number of annotated vehicles", "how many ground truth objects were there", "total number of labels", "count the labelled examples"],
+  "scope": ["what confidence threshold was used", "how many test frames were evaluated", "size of the test sample", "what IoU cutoff was required", "size of the held out evaluation"],
+  "training": ["what training set was used", "how many validation frames", "how many epochs were run", "training and validation sample sizes", "which dataset trained the detector"],
+  "frame": ["what is inside the yellow box", "describe the annotated example", "what does the annotation show", "which vehicle is hidden in the picture", "what did the detector miss in this image"]
+}

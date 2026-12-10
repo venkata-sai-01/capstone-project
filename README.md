@@ -35,6 +35,30 @@ To rerun the comparison with the local pilot files:
 .\.venv\Scripts\python.exe -m scripts.compare_idd_vehicles --data datasets/idd_vehicle_pilot/data.yaml --baseline assets/models/yolo26n.pt --trained runs/indian_vehicle_training/idd_pilot/weights/best.pt --output reports/idd-pilot
 ```
 
+### Ask about a pilot result
+
+Open **Pilot results** on the main dashboard, connect with an operator token, and
+ask about the annotated frame or the evaluation. For example, try “Did motorcycle
+recall improve?” or “Was the miss caused by the silver car blocking it?”
+Each response includes links to the project evidence used.
+
+The assistant fits a local TF-IDF question classifier from labeled examples in
+`src/services/pilot_questions.json` on first use. It recognizes common vehicle
+names such as bikes and autos and reads values from the current pilot report.
+It can compare precision and recall, calculate missed detections and false alarms,
+and explain a change in percentage points. These answers work offline.
+Run `.\.venv\Scripts\python.exe -m pytest tests/test_pilot_accuracy.py -q` to
+check the offline answers and their sources against 16 separately written questions.
+
+For generated answers, install Ollama on the machine running the API, start its
+local service, and run `ollama pull llama3.2:1b`. To use a different installed
+model, set `PILOT_OLLAMA_MODEL` in the project's `.env` and restart the API.
+The assistant sends the question and retrieved pilot text to the local service
+at `127.0.0.1:11434`. If the service is unavailable, the dashboard displays
+the retrieved evidence directly. For open-ended questions, generated statements
+must match sentences in the cited evidence. Questions about the cause of the example miss
+use the verified frame explanation.
+
 ## Advanced feature suite
 
 The project includes local prototype implementations for:
