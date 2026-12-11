@@ -990,7 +990,7 @@ if __name__ == "__main__":
         ))
     parser.add_argument("--source", type=str, default="0",
                         help="Video source: camera index (0), RTSP URL, or file path")
-    parser.add_argument("--model", type=str, default=MODEL_PATH, help="Ultralytics YOLO26 .pt model path")
+    parser.add_argument("--model", type=str, default=MODEL_PATH, help="YOLO26 .pt checkpoint or end-to-end .onnx model path")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host IP address")
     parser.add_argument("--port", type=int, default=8000, help="REST API port")
     parser.add_argument("--dashboard-port", type=int, default=8080, help="Dashboard web port")

@@ -1,5 +1,9 @@
+import builtins
+import json
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -44,9 +48,9 @@ class FakeModel:
 
 
 class YOLO26InitializationTests(unittest.TestCase):
-    def test_requires_an_ultralytics_checkpoint(self) -> None:
+    def test_rejects_unknown_model_format(self) -> None:
         with self.assertRaisesRegex(ValueError, "checkpoint"):
-            YOLO26Detector("model.onnx")
+            YOLO26Detector("model.bin")
 
     def test_reports_when_ultralytics_is_not_installed(self) -> None:
         with patch.dict(sys.modules, {"ultralytics": None}):
@@ -64,15 +68,78 @@ class YOLO26InitializationTests(unittest.TestCase):
         self.assertIs(detector.model, model)
         self.assertEqual(detector.names, ["car", "person"])
 
+    def test_falls_back_to_sibling_onnx_when_torch_dll_loading_fails(self) -> None:
+        real_import = builtins.__import__
+
+        def import_with_blocked_torch(name, *args, **kwargs):
+            if name == "ultralytics":
+                raise OSError("Application Control blocked torch_python.dll")
+            return real_import(name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint = Path(directory) / "model.pt"
+            onnx_path = checkpoint.with_suffix(".onnx")
+            checkpoint.touch()
+            onnx_path.touch()
+            onnx_path.with_suffix(".labels.json").write_text(
+                json.dumps({"0": "car"}), encoding="utf-8"
+            )
+            network = SimpleNamespace()
+            with (
+                patch("builtins.__import__", side_effect=import_with_blocked_torch),
+                patch("cv2.dnn.readNetFromONNX", return_value=network),
+            ):
+                detector = YOLO26Detector(checkpoint)
+
+        self.assertIs(detector.onnx_net, network)
+        self.assertEqual(detector.names, ["car"])
+
 
 class YOLO26InferenceTests(unittest.TestCase):
+    def test_onnx_boxes_are_unpadded_and_filtered(self) -> None:
+        detector, _ = self.detector_with_fake_model()
+        detector.onnx_net = SimpleNamespace(
+            setInput=lambda blob: self.assertEqual(blob.shape, (1, 3, 640, 640)),
+            getUnconnectedOutLayersNames=lambda: ("output",),
+            forward=lambda _: np.array([[[20, 200, 100, 260, 0.9, 1],
+                                         [0, 0, 0, 0, 0.1, 0]]], dtype=np.float32),
+        )
+        boxes, _, classes, scores, _ = detector.infer(np.zeros((160, 320, 3), np.uint8), 0.3)
+        np.testing.assert_array_equal(boxes, [[10, 20, 50, 50]])
+        np.testing.assert_array_equal(classes, [1])
+        np.testing.assert_allclose(scores, [0.9])
+
+    def test_decodes_yolo26_logits_and_normalized_boxes(self) -> None:
+        detector, _ = self.detector_with_fake_model()
+        detector.names.append("autorickshaw")
+        detector.onnx_net = SimpleNamespace(
+            setInput=lambda blob: self.assertEqual(blob.shape, (1, 3, 640, 640)),
+            getUnconnectedOutLayersNames=lambda: ("logits", "pred_boxes"),
+            forward=lambda _: [
+                np.array([[[-4.0, 2.0], [-4.0, 0.0]]], dtype=np.float32),
+                np.array([[[0.03125, 0.3125, 0.15625, 0.40625],
+                           [0.0, 0.0, 0.0, 0.0]]], dtype=np.float32),
+            ],
+        )
+
+        boxes, _, classes, scores, _ = detector.infer(
+            np.zeros((160, 320, 3), dtype=np.uint8), 0.7
+        )
+
+        np.testing.assert_array_equal(boxes, [[10, 20, 50, 50]])
+        np.testing.assert_array_equal(classes, [1])
+        np.testing.assert_allclose(scores, [1 / (1 + np.exp(-2))])
+
     @staticmethod
     def detector_with_fake_model() -> tuple[YOLO26Detector, FakeModel]:
         detector = YOLO26Detector.__new__(YOLO26Detector)
         detector.input_width = 640
         detector.input_height = 640
         detector.device = "cpu"
+        detector.onnx_net = None
+        detector.rickshaw_net = None
         detector.names = ["car", "person"]
+        detector.model_class_count = len(detector.names)
         detector.tracker = IoUTracker()
         model = FakeModel()
         detector.model = model

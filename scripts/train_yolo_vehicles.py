@@ -2,9 +2,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-import torch
 import yaml
-from ultralytics import YOLO
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +100,9 @@ def _validate_dataset(data_yaml: Path) -> dict[str, Any]:
 def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
+    import torch
+    from ultralytics import YOLO
+
     if args.epochs < 1 or args.imgsz < 1 or args.workers < 0 or args.patience < 0:
         parser.error("--epochs and --imgsz must be positive; workers/patience non-negative.")
     if args.batch != -1 and args.batch < 1:

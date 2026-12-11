@@ -275,21 +275,21 @@ also affect only this prototype's in-memory simulation.
 
 ## Configure the YOLO26 detector
 
-The traffic pipeline runs Ultralytics YOLO26 directly and defaults to the
-COCO-pretrained small checkpoint at `assets/models/yolo26s.pt`. Install project
-dependencies, then download the official checkpoint into that location:
+The traffic pipeline defaults to the bundled COCO-pretrained ONNX model at
+`assets/models/yolo26s.onnx`, so inference does not require PyTorch. Its labels
+are loaded from the matching `yolo26s.labels.json` file. To use the Ultralytics
+checkpoint instead, install project dependencies and download it to
+`assets/models/yolo26s.pt`:
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -c "from ultralytics import YOLO; from pathlib import Path; p=Path('assets/models/yolo26s.pt'); p.parent.mkdir(parents=True, exist_ok=True); YOLO('yolo26s.pt').save(str(p))"
 ```
 
-Alternatively, run the app with internet access and Ultralytics can download
-the default checkpoint when it is first loaded. Set `YOLO_MODEL_PATH` in `.env`
-or pass `--model` to select another Ultralytics detection checkpoint. Model
-weights are local runtime files and are not included in Git. If upgrading an
-existing `.env` from the ONNX version, change `YOLO_MODEL_PATH` to
-`assets/models/yolo26s.pt`.
+Set `YOLO_MODEL_PATH` in `.env` or pass `--model` to choose another `.pt`
+checkpoint or compatible `.onnx` export. If PyTorch cannot load a configured
+`.pt` checkpoint and a sibling `.onnx` model with its labels file exists, the
+detector logs a warning and uses that ONNX model instead.
 
 The detector uses CPU inference by default, full-frame plus overlapping crop
 passes for larger frames, class-aware NMS to merge crop results, and the

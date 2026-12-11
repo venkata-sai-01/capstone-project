@@ -76,9 +76,10 @@ requires a viewer or operator token before it reads personal records.
    REST endpoints, dashboard, and WebSocket clients. Violation records are
    persisted to PostgreSQL when configured and appended to the local CSV.
 
-The detector defaults to the COCO-pretrained YOLO26 small **detection**
-checkpoint at `assets/models/yolo26s.pt`. `YOLO_MODEL_PATH` can select another
-Ultralytics detection checkpoint. The model file is local and Git-ignored.
+The detector defaults to the bundled COCO-pretrained YOLO26 small **detection**
+model at `assets/models/yolo26s.onnx`. `YOLO_MODEL_PATH` can select another
+compatible ONNX export or Ultralytics detection checkpoint. The model file is
+local and Git-ignored.
 Model weights and inference behavior should be validated against
 representative, labeled traffic footage before operational use.
 

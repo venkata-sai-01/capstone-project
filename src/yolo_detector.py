@@ -1,3 +1,5 @@
+import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -74,27 +76,55 @@ class IoUTracker:
 class YOLO26Detector:
     TILE_FRACTION = 0.6
     TILE_SPLIT_THRESHOLD = 1.5
-    rickshaw_net = None
 
     def __init__(self, model_path: str | Path, device: str = "cpu", rickshaw_path: Path | None = None):
         model_path = Path(model_path)
-        if model_path.suffix.lower() != ".pt":
-            raise ValueError(
-                f"Expected an Ultralytics YOLO checkpoint (.pt), got {model_path}. "
-                "Update YOLO_MODEL_PATH to a YOLO26 .pt checkpoint."
-            )
+        self.onnx_net: cv2.dnn.Net | None = None
+        self.rickshaw_net: cv2.dnn.Net | None = None
+        if model_path.suffix.lower() == ".onnx":
+            self._load_onnx(model_path)
+        elif model_path.suffix.lower() == ".pt":
+            try:
+                from ultralytics import YOLO
+            except ModuleNotFoundError as exc:
+                if exc.name != "ultralytics":
+                    raise
+                raise RuntimeError(
+                    "Ultralytics is required for YOLO26. Install project dependencies "
+                    "with 'pip install -r requirements.txt'."
+                ) from exc
+            except OSError as exc:
+                onnx_path = model_path.with_suffix(".onnx")
+                if not onnx_path.is_file() or not onnx_path.with_suffix(".labels.json").is_file():
+                    raise
+                logging.getLogger(__name__).warning(
+                    "Could not load PyTorch for %s (%s); using ONNX model %s instead.",
+                    model_path,
+                    exc,
+                    onnx_path,
+                )
+                self._load_onnx(onnx_path)
+            else:
+                self._load_ultralytics(model_path, YOLO)
 
-        try:
-            from ultralytics import YOLO
-        except ModuleNotFoundError as exc:
-            if exc.name != "ultralytics":
-                raise
-            raise RuntimeError(
-                "Ultralytics is required for YOLO26. Install project dependencies "
-                "with 'pip install -r requirements.txt'."
-            ) from exc
+        else:
+            raise ValueError(f"Expected a YOLO26 .pt checkpoint or end-to-end .onnx export, got {model_path}.")
+        self.input_width = 640
+        self.input_height = 640
+        self.device = device
+        self.tracker = IoUTracker()
+        self.model_class_count = len(self.names)
+        if rickshaw_path and rickshaw_path.is_file() and not any("rickshaw" in n.lower() for n in self.names):
+            self.rickshaw_net = cv2.dnn.readNetFromONNX(str(rickshaw_path))
+            self.names.append("autorickshaw")
 
-        self.model = YOLO(str(model_path), task="detect")
+    def _load_onnx(self, model_path: Path) -> None:
+        labels = json.loads(model_path.with_suffix(".labels.json").read_text(encoding="utf-8"))
+        self.names = [labels[str(i)] for i in range(len(labels))]
+        self.onnx_net = cv2.dnn.readNetFromONNX(str(model_path))
+
+    def _load_ultralytics(self, model_path: Path, yolo_class: Any) -> None:
+        self.model = yolo_class(str(model_path), task="detect")
         raw_names: Any = self.model.names
         if isinstance(raw_names, dict):
             self.names = [
@@ -103,15 +133,9 @@ class YOLO26Detector:
             ]
         else:
             self.names = [str(name) for name in raw_names]
-        self.input_width = 640
-        self.input_height = 640
-        self.device = device
-        self.tracker = IoUTracker()
-        if rickshaw_path and rickshaw_path.is_file() and not any("rickshaw" in n.lower() for n in self.names):
-            self.rickshaw_net = cv2.dnn.readNetFromONNX(str(rickshaw_path))
-            self.names.append("autorickshaw")
 
-    def _rickshaws(self, frame, threshold):
+    @staticmethod
+    def _letterbox(frame):
         height, width = frame.shape[:2]
         scale = 640 / max(height, width)
         resized = cv2.resize(frame, (round(width * scale), round(height * scale)))
@@ -119,8 +143,16 @@ class YOLO26Detector:
         left, top = (640 - w) // 2, (640 - h) // 2
         padded = np.full((640, 640, 3), 114, dtype=np.uint8)
         padded[top:top+h, left:left+w] = resized
-        self.rickshaw_net.setInput(cv2.dnn.blobFromImage(padded, 1/255, swapRB=True))
-        rows = self.rickshaw_net.forward()[0].T
+        return cv2.dnn.blobFromImage(padded, 1/255, swapRB=True), scale, left, top
+
+    def _rickshaws(self, frame, threshold):
+        rickshaw_net = self.rickshaw_net
+        if rickshaw_net is None:
+            raise RuntimeError("The auto-rickshaw ONNX model is not loaded.")
+        height, width = frame.shape[:2]
+        blob, scale, left, top = self._letterbox(frame)
+        rickshaw_net.setInput(blob)
+        rows = rickshaw_net.forward()[0].T
         candidates = rows[rows[:, 4] >= threshold]
         centers = candidates[:, :2] - [left, top]
         half_size = candidates[:, 2:4] / 2
@@ -128,6 +160,79 @@ class YOLO26Detector:
         boxes = np.clip(boxes, 0, [width, height, width, height])
         valid = (boxes[:, 2] > boxes[:, 0]) & (boxes[:, 3] > boxes[:, 1])
         return boxes[valid], candidates[valid, 4]
+
+    def _predict_region(self, region, confidence_threshold):
+        onnx_net = self.onnx_net
+        if onnx_net is not None:
+            blob, scale, left, top = self._letterbox(region)
+            onnx_net.setInput(blob)
+            output_names = onnx_net.getUnconnectedOutLayersNames()
+            raw_outputs = onnx_net.forward(output_names)
+            if isinstance(raw_outputs, np.ndarray):
+                outputs = [raw_outputs]
+            else:
+                outputs = [np.asarray(output) for output in raw_outputs]
+            if len(outputs) == 1:
+                rows = outputs[0]
+                if rows.ndim != 3 or rows.shape[0] != 1 or rows.shape[2] != 6:
+                    raise ValueError(
+                        f"Expected end-to-end YOLO26 output [1, N, 6], got {rows.shape}"
+                    )
+                rows = rows[0]
+                rows = rows[rows[:, 4] >= confidence_threshold]
+                boxes = (rows[:, :4] - np.array([left, top, left, top], np.float32)) / scale
+                return boxes, rows[:, 5].astype(int), rows[:, 4]
+
+            if len(outputs) != 2:
+                raise ValueError(f"Expected one or two YOLO26 ONNX outputs, got {len(outputs)}")
+            logits = next(
+                (
+                    output
+                    for output in outputs
+                    if output.ndim == 3 and output.shape[-1] == self.model_class_count
+                ),
+                None,
+            )
+            normalized_boxes = next(
+                (
+                    output
+                    for output in outputs
+                    if output.ndim == 3 and output.shape[-1] == 4
+                ),
+                None,
+            )
+            if (
+                logits is None
+                or normalized_boxes is None
+                or logits.shape[:2] != normalized_boxes.shape[:2]
+                or logits.shape[0] != 1
+            ):
+                shapes = [output.shape for output in outputs]
+                raise ValueError(f"Unsupported YOLO26 ONNX output shapes: {shapes}")
+
+            logits = logits[0]
+            normalized_boxes = normalized_boxes[0]
+            class_ids = np.argmax(logits, axis=1)
+            confidences = 1.0 / (1.0 + np.exp(-np.clip(logits.max(axis=1), -80, 80)))
+            selected = confidences >= confidence_threshold
+            coordinates = normalized_boxes[selected] * self.input_width
+            boxes = (coordinates - np.array([left, top, left, top], np.float32)) / scale
+            return boxes, class_ids[selected], confidences[selected]
+
+        results = self.model.predict(
+            source=region,
+            conf=float(confidence_threshold),
+            imgsz=self.input_height,
+            device=self.device,
+            verbose=False,
+        )
+        if not results or results[0].boxes is None:
+            return np.empty((0, 4)), np.empty(0, dtype=int), np.empty(0)
+        detections = results[0].boxes
+        boxes = detections.xyxy.cpu().numpy().astype(np.float32)
+        class_ids = detections.cls.cpu().numpy().astype(int)
+        confidences = detections.conf.cpu().numpy().astype(np.float32)
+        return boxes, class_ids, confidences
 
     def infer(
         self, frame: np.ndarray, confidence_threshold: float
@@ -139,19 +244,7 @@ class YOLO26Detector:
 
         for left, top, right, bottom in self._inference_regions(frame.shape[:2]):
             region = frame[top:bottom, left:right]
-            results = self.model.predict(
-                source=region,
-                conf=float(confidence_threshold),
-                imgsz=self.input_height,
-                device=self.device,
-                verbose=False,
-            )
-            if not results or results[0].boxes is None:
-                continue
-            detections = results[0].boxes
-            boxes = detections.xyxy.cpu().numpy().astype(np.float32)
-            class_ids = detections.cls.cpu().numpy().astype(int)
-            confidences = detections.conf.cpu().numpy().astype(np.float32)
+            boxes, class_ids, confidences = self._predict_region(region, confidence_threshold)
             if not len(boxes):
                 continue
 
