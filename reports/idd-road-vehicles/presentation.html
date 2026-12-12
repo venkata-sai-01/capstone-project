@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autorickshaw detection on 128 road frames</title>
+<style>
+  * { box-sizing: border-box }
+  body { background: #152223; color: #f5f3e8; margin: 0; font: 1rem/1.4 Arial, sans-serif }
+  section { min-height: 100vh; padding: 3vh 5vw; display: grid; align-content: center; justify-items: start; gap: 1vh }
+  section[hidden] { display: none }
+  h1, p { margin: 0 }
+  h1 { font-size: clamp(1.7rem, 3.5vw, 3.4rem) }
+  p { font-size: clamp(1rem, 1.65vw, 1.65rem) }
+  img { max-width: 100%; max-height: 60vh; object-fit: contain }
+  footer { color: #c0d2cb; font-size: .9rem }
+  nav { display: flex; gap: 1rem; margin-top: .4rem }
+  a { color: #a9e6cf }
+  @media print { section, section[hidden] { display: grid; break-after: page } nav { display: none } }
+</style>
+<section id="success">
+  <h1>A correct autorickshaw detection</h1>
+  <p>At confidence 0.25, the newer model found 8 of 106 labeled autorickshaws on 128 test frames.</p>
+  <img src="success.jpg" alt="Green prediction and yellow annotation around the same autorickshaw">
+  <p>The model recognized the yellow-and-green autorickshaw waiting at the junction.</p>
+  <footer>Indian Driving Dataset, IIIT Hyderabad. YOLO conversion by Mridankan Mandal.</footer>
+  <nav><a href="#miss">Next: Miss →</a></nav>
+</section>
+<section id="miss">
+  <h1>A missed autorickshaw</h1>
+  <p>98 of the 106 labeled autorickshaws had no matching prediction at confidence 0.25.</p>
+  <img src="miss.jpg" alt="Yellow annotation around a close side view of an autorickshaw">
+  <p>The autorickshaw fills the left foreground beside a red car, but the detector missed it.</p>
+  <footer>Indian Driving Dataset, IIIT Hyderabad. YOLO conversion by Mridankan Mandal.</footer>
+  <nav><a href="#success">← Success</a><a href="#false-alarm">Next: False alarm →</a></nav>
+</section>
+<section id="false-alarm">
+  <h1>A bus mistaken for an autorickshaw</h1>
+  <p>The detector made 15 false autorickshaw predictions at confidence 0.25.</p>
+  <img src="false-alarm.jpg" alt="Red prediction around the rear of a green bus">
+  <p>This bus scored 0.36, so raising the cutoff to 0.40 removed this false alarm.</p>
+  <footer>Indian Driving Dataset, IIIT Hyderabad. YOLO conversion by Mridankan Mandal.</footer>
+  <nav><a href="#miss">← Miss</a><a href="#success">Back to start</a></nav>
+</section>
+<script>
+  const slides = [...document.querySelectorAll('section')];
+  function showSlide() {
+    const current = slides.find(slide => '#' + slide.id === location.hash) || slides[0];
+    slides.forEach(slide => { slide.hidden = slide !== current; });
+  }
+  window.addEventListener('hashchange', showSlide);
+  window.addEventListener('keydown', event => {
+    const index = slides.findIndex(slide => !slide.hidden);
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step && slides[index + step]) location.hash = slides[index + step].id;
+  });
+  showSlide();
+</script>
+</html>

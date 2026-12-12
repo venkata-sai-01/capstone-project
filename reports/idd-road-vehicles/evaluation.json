@@ -1,0 +1,90 @@
+{
+  "checkpoint": "assets/models/idd-road-vehicles-yolo26n.pt",
+  "sha256": "b5f80c3a8d7750ba9ec99270bd6e1e58f112d7f3e3c91a54e5ea923d68692e43",
+  "test_images": 192,
+  "inference_size": 640,
+  "confidence": 0.25,
+  "match_iou": 0.5,
+  "classes": {
+    "autorickshaw": {
+      "labeled": 147,
+      "predicted": 37,
+      "matched": 15,
+      "false_positives": 22,
+      "recall": 0.10204081632653061,
+      "precision": 0.40540540540540543
+    },
+    "bicycle": {
+      "labeled": 12,
+      "predicted": 0,
+      "matched": 0,
+      "false_positives": 0,
+      "recall": 0.0,
+      "precision": null
+    },
+    "bus": {
+      "labeled": 61,
+      "predicted": 62,
+      "matched": 24,
+      "false_positives": 38,
+      "recall": 0.39344262295081966,
+      "precision": 0.3870967741935484
+    },
+    "car": {
+      "labeled": 424,
+      "predicted": 225,
+      "matched": 151,
+      "false_positives": 74,
+      "recall": 0.3561320754716981,
+      "precision": 0.6711111111111111
+    },
+    "caravan": {
+      "labeled": 8,
+      "predicted": 0,
+      "matched": 0,
+      "false_positives": 0,
+      "recall": 0.0,
+      "precision": null
+    },
+    "motorcycle": {
+      "labeled": 511,
+      "predicted": 249,
+      "matched": 162,
+      "false_positives": 87,
+      "recall": 0.31702544031311153,
+      "precision": 0.6506024096385542
+    },
+    "trailer": {
+      "labeled": 3,
+      "predicted": 0,
+      "matched": 0,
+      "false_positives": 0,
+      "recall": 0.0,
+      "precision": null
+    },
+    "train": {
+      "labeled": 6,
+      "predicted": 0,
+      "matched": 0,
+      "false_positives": 0,
+      "recall": 0.0,
+      "precision": null
+    },
+    "truck": {
+      "labeled": 145,
+      "predicted": 61,
+      "matched": 28,
+      "false_positives": 33,
+      "recall": 0.19310344827586207,
+      "precision": 0.45901639344262296
+    },
+    "vehicle fallback": {
+      "labeled": 111,
+      "predicted": 0,
+      "matched": 0,
+      "false_positives": 0,
+      "recall": 0.0,
+      "precision": null
+    }
+  }
+}

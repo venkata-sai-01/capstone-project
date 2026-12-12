@@ -1,0 +1,17 @@
+{
+  "clip": "uploads/videos/42479-431756043_medium.mp4",
+  "frames": 600,
+  "source_fps": 29.97002997002997,
+  "duration_seconds": 20.02,
+  "processing_seconds": 96.44014150009025,
+  "processed_fps": 6.221475732689987,
+  "model": "idd-road-vehicles-yolo26n.pt",
+  "auxiliary_model": null,
+  "confidence": 0.4,
+  "device": "cpu",
+  "resolution": [
+    1280,
+    720
+  ],
+  "measurement": "Warm live pipeline, one full file loop between successive source timestamp resets; excludes startup and browser video transport."
+}

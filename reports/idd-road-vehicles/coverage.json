@@ -1,0 +1,38 @@
+{
+  "val": {
+    "autorickshaw": 15,
+    "bicycle": 3,
+    "bus": 5,
+    "car": 75,
+    "caravan": 0,
+    "motorcycle": 62,
+    "trailer": 0,
+    "train": 1,
+    "truck": 26,
+    "vehicle fallback": 17
+  },
+  "test": {
+    "autorickshaw": 147,
+    "bicycle": 12,
+    "bus": 61,
+    "car": 424,
+    "caravan": 8,
+    "motorcycle": 511,
+    "trailer": 3,
+    "train": 6,
+    "truck": 145,
+    "vehicle fallback": 111
+  },
+  "train": {
+    "autorickshaw": 215,
+    "bicycle": 53,
+    "bus": 114,
+    "car": 728,
+    "caravan": 10,
+    "motorcycle": 1004,
+    "trailer": 6,
+    "train": 8,
+    "truck": 319,
+    "vehicle fallback": 286
+  }
+}

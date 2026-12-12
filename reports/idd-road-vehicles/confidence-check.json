@@ -1,0 +1,71 @@
+{
+  "checkpoint_sha256": "b5f80c3a8d7750ba9ec99270bd6e1e58f112d7f3e3c91a54e5ea923d68692e43",
+  "counts_order": [
+    "found",
+    "missed",
+    "false_alarms"
+  ],
+  "validation_images": 48,
+  "validation": {
+    "0.15": [
+      1,
+      14,
+      4
+    ],
+    "0.25": [
+      1,
+      14,
+      3
+    ],
+    "0.4": [
+      1,
+      14,
+      1
+    ]
+  },
+  "selection": "Highest validation F1, then fewest false alarms, then higher cutoff",
+  "selected": 0.4,
+  "test_split": "original pilot test frames listed in pilot-comparison.json",
+  "test_images": 128,
+  "test_counts": [
+    5,
+    101,
+    7
+  ],
+  "illustration_cutoff": 0.25,
+  "examples": {
+    "false-alarm": {
+      "frame": "BLR-2018-05-22_13-01-18_frontNear_000096_r.jpg",
+      "area": 1076270.75,
+      "box": [
+        640.4782104492188,
+        35.11834716796875,
+        1705.063232421875,
+        1046.09521484375
+      ],
+      "score": 0.3556137979030609
+    },
+    "miss": {
+      "frame": "BLR-2018-05-11_13-42-30_sideLeft_right_0002265.jpg",
+      "area": 1020408.8125,
+      "box": [
+        1.0003199577331543,
+        347.999755859375,
+        1395.0009765625,
+        1080.0
+      ],
+      "score": null
+    },
+    "success": {
+      "frame": "BLR-2018-06-22-05-05-26_part_26_0001500.jpg",
+      "area": 111342.140625,
+      "box": [
+        1106.202880859375,
+        545.7122802734375,
+        1397.67822265625,
+        927.7073364257812
+      ],
+      "score": 0.5970885157585144
+    }
+  }
+}

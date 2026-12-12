@@ -4,12 +4,46 @@
 
 **Project question.** How reliably can a camera-based detector identify vehicles in mixed Indian traffic, including autorickshaws and motorcycles?
 
-1. Start the application with `.\.venv\Scripts\python.exe -m src.main` and open the dashboard URL printed in the terminal. Connect with the local operator token.
+1. Start the evaluated demo with `.\.venv\Scripts\python.exe -m src.main --model assets/models/idd-road-vehicles-yolo26n.pt --source uploads/videos/42479-431756043_medium.mp4` and open the dashboard URL printed in the terminal. Connect with the local operator token and set **Detection Confidence Threshold** to **40%**.
 2. Select a short road video and run detection. Pause on a busy frame. Point out a correct vehicle label and inspect an overlapping or distant vehicle for a missed or incorrect detection. Tracking IDs help follow the same vehicle across frames.
 3. Explain the training experiment. The project starts from pretrained YOLO weights and fine-tunes on the Indian Driving Dataset. Its published split contains 33,569 training images, 4,196 validation images and 4,197 held-out test images.
-4. Identify the checkpoint used for the live demo. Use the pilot results below to explain how fine-tuning affected precision and recall, and show the marked example of a missed vehicle.
+4. Show the three frames below in order. Explain how a missed vehicle and a false alarm affect the counts differently.
+
+### How well did the newer model recognize autorickshaws?
+
+On the same 128 held-out road frames, the original fine-tuned pilot found **0 of 106** labeled autorickshaws. The newer ten-class YOLO26n found **8 of 106**, missed **98**, and raised **15 false alarms** at confidence 0.25. Each prediction could match one label at an intersection over union (IoU) of at least 0.50. [Same-frame comparison](reports/idd-road-vehicles/pilot-comparison.json) · [Open the three-frame presentation](reports/idd-road-vehicles/presentation.html)
+
+**1. Success.** A yellow-and-green autorickshaw waits ahead at the junction, and the model's green prediction closely follows the yellow dataset box.
+
+![Rear view of an autorickshaw with matching prediction and dataset boxes](reports/idd-road-vehicles/success.jpg)
+
+**2. Miss.** An autorickshaw fills the left foreground beside a red car, but no autorickshaw prediction matched its yellow box.
+
+![Side view of an autorickshaw with its unmatched dataset box](reports/idd-road-vehicles/miss.jpg)
+
+**3. False alarm.** The camera faces the rear of a green BMTC bus, which the model labeled as an autorickshaw with a score of 0.36.
+
+![Rear of a bus inside a red box showing the incorrect autorickshaw prediction](reports/idd-road-vehicles/false-alarm.jpg)
+
+Frames from the Indian Driving Dataset, IIIT Hyderabad, YOLO conversion by Mridankan Mandal. Colored boxes show the evaluation results. [Dataset terms](datasets/indian_driving_dataset_idd/IDDDetectionsYOLODataset/license.md)
+
+### Choosing the confidence cutoff
+
+The 48 validation frames contained 15 labeled autorickshaws. Each row uses the same checkpoint, full-frame CPU inference at size 640, and the same matching rule.
+
+| Confidence | Found | Missed | False alarms |
+| ---: | ---: | ---: | ---: |
+| 0.15 | 1 | 14 | 4 |
+| 0.25 | 1 | 14 | 3 |
+| **0.40** | **1** | **14** | **1** |
+
+We selected **0.40** by the highest validation F1 score, which balances precision and recall. Lowering the cutoff recovered no additional labeled autorickshaws on validation. On the 128 held-out pilot frames, 0.40 found **5 of 106**, missed **101**, and produced **7 false alarms**. Compared with 0.25, the higher cutoff avoided eight false alarms and lost three correct detections. The small validation sample limits how confidently we can apply this choice to other roads. [Counts, checkpoint checksum and frame IDs](reports/idd-road-vehicles/confidence-check.json)
 
 The automated tests check software behavior. Detector accuracy requires predictions compared with human-labeled objects. Helmet and seatbelt detection each need their own labeled evaluation data.
+
+### Live demo timing
+
+The dashboard detection list showed **idd-road-vehicles-yolo26n.pt** as the only vehicle detector. This checkpoint includes its own autorickshaw class. At the selected 40% cutoff, the live pipeline processed all **600 frames** of `42479-431756043_medium.mp4` (1280 × 720, 29.97 fps). The clip lasts **20.02 seconds** and took **96.44 seconds** to process on this laptop's Intel Core i5-12450HX CPU, averaging **6.22 frames per second**. That is about **4.8 times the clip duration**. Timing covers one complete playback loop after warm-up, including live preprocessing, detection, tracking and overlays. Startup and browser video delivery are outside the measurement. [Recorded timing](reports/idd-road-vehicles/demo-timing.json)
 
 ### Vehicle detection pilot
 
