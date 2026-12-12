@@ -63,9 +63,10 @@ class APPoliceRadarSafetyEngine:
 
     def __init__(self, grabber: DynamicTrafficGrabber, model_path: str = DEFAULT_MODEL_PATH):
         self.grabber = grabber
-        self.model_path = model_path
         self.device = "cpu"
         self.model = YOLO26Detector(model_path, rickshaw_path=Path(DEFAULT_MODEL_PATH).with_name('autorickshaw.onnx'))
+        self.model_path = self.model.loaded_path
+        self.auxiliary_model = "autorickshaw.onnx" if self.model.rickshaw_net is not None else None
 
         self.belt_classifier = DriverBeltClassifier(Path(DEFAULT_MODEL_PATH).with_name("driver-seatbelt.onnx"))
         self.calibrated_source = None
@@ -123,7 +124,8 @@ class APPoliceRadarSafetyEngine:
             "surrounding_objects_count": 0,
             "object_counts": {},
             "detections": [],
-            "detection_model": os.path.basename(model_path),
+            "detection_model": self.model_path.name,
+            "auxiliary_model": self.auxiliary_model,
             "incidents": [],
             "rto_gateway_status": ap_rto_gateway.dispatch_status.replace("_", " ").upper(),
             "recent_violations": [],
@@ -691,7 +693,8 @@ class APPoliceRadarSafetyEngine:
                     "speed_calibrated": calibrated,
                     "travel_direction": direction,
                     "driver_side": driver_side,
-                    "detection_model": os.path.basename(self.model_path),
+                    "detection_model": self.model_path.name,
+                    "auxiliary_model": self.auxiliary_model,
                     "incidents": self.active_incidents_list,
                     "acoustic": acoustic_data,
                     "predictive_risk_score": self.corridor_risk_index,

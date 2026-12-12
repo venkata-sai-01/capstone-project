@@ -120,7 +120,7 @@ let pc = null;
             const detections = Array.isArray(data.detections) ? data.detections : [];
             const counts = data.object_counts && typeof data.object_counts === 'object' ? data.object_counts : {};
             document.getElementById('detectionModelLabel').textContent =
-                `Model: ${data.detection_model || 'unknown'} · ${detections.length} visible`;
+                `Model: ${[data.detection_model, data.auxiliary_model].filter(Boolean).join(' + ') || 'unknown'} · ${detections.length} visible`;
 
             summary.replaceChildren();
             const countEntries = Object.entries(counts);

@@ -35,6 +35,8 @@ To rerun the comparison with the local pilot files:
 .\.venv\Scripts\python.exe -m scripts.compare_idd_vehicles --data datasets/idd_vehicle_pilot/data.yaml --baseline assets/models/yolo26n.pt --trained runs/indian_vehicle_training/idd_pilot/weights/best.pt --output reports/idd-pilot
 ```
 
+The [autorickshaw follow-up experiment](reports/idd-coverage/README.md) includes training-label counts, ten annotated training frames, the expanded training set comparison and a worked example from the configured live detector.
+
 ### Ask about a pilot result
 
 Open **Pilot results** on the main dashboard, connect with an operator token, and

@@ -122,9 +122,11 @@ class YOLO26Detector:
         labels = json.loads(model_path.with_suffix(".labels.json").read_text(encoding="utf-8"))
         self.names = [labels[str(i)] for i in range(len(labels))]
         self.onnx_net = cv2.dnn.readNetFromONNX(str(model_path))
+        self.loaded_path = model_path
 
     def _load_ultralytics(self, model_path: Path, yolo_class: Any) -> None:
         self.model = yolo_class(str(model_path), task="detect")
+        self.loaded_path = model_path
         raw_names: Any = self.model.names
         if isinstance(raw_names, dict):
             self.names = [

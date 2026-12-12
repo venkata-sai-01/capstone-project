@@ -92,6 +92,7 @@ class YOLO26InitializationTests(unittest.TestCase):
                 detector = YOLO26Detector(checkpoint)
 
         self.assertIs(detector.onnx_net, network)
+        self.assertEqual(detector.loaded_path, onnx_path)
         self.assertEqual(detector.names, ["car"])
 
 
