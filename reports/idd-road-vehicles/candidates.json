@@ -1,0 +1,57 @@
+{
+  "frames": 128,
+  "confidence": 0.4,
+  "iou": 0.5,
+  "models": [
+    {
+      "model": "idd-road-vehicles-yolo26n.pt",
+      "sha256": "b5f80c3a8d7750ba9ec99270bd6e1e58f112d7f3e3c91a54e5ea923d68692e43",
+      "fps": 30.26,
+      "classes": {
+        "car": {
+          "found": 124,
+          "labeled": 325,
+          "predicted": 135,
+          "exact": 63
+        },
+        "motorcycle": {
+          "found": 68,
+          "labeled": 309,
+          "predicted": 78,
+          "exact": 51
+        },
+        "autorickshaw": {
+          "found": 5,
+          "labeled": 106,
+          "predicted": 12,
+          "exact": 77
+        }
+      }
+    },
+    {
+      "model": "idd_pilot",
+      "sha256": "7d62b12d65449884fd742fb8bb96b5a09263c5cc690ecc3bd17585c432632f7b",
+      "fps": 31.01,
+      "classes": {
+        "car": {
+          "found": 147,
+          "labeled": 325,
+          "predicted": 192,
+          "exact": 56
+        },
+        "motorcycle": {
+          "found": 68,
+          "labeled": 309,
+          "predicted": 91,
+          "exact": 46
+        },
+        "autorickshaw": {
+          "found": 0,
+          "labeled": 106,
+          "predicted": 0,
+          "exact": 81
+        }
+      }
+    }
+  ]
+}

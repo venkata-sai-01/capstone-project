@@ -1,0 +1,26 @@
+#ops {display:grid; gap:12px; font-size:14px; min-width:0}
+#ops .oprow {display:flex; align-items:center; flex-wrap:wrap; gap:10px}
+#ops :is(button,select,input) {border:1px solid #455973; color:#eef6ff; padding:9px 12px; border-radius:8px; background:#19283d; width:auto; font:inherit; max-width:100%; color-scheme:dark}
+#ops button {cursor:pointer}
+#ops button:hover, #ops button:focus-visible {background:#2251aa}
+#ops #openReview,#ops .save {background:#1d51bd}
+#ops :is(progress,canvas,img) {width:100%; display:block; accent-color:#16c6c6}
+#ops [hidden] {display:none}
+#ops canvas {touch-action:none; cursor:crosshair}
+#ops #cameraState {margin-left:auto; color:#51dace}
+#ops #eta:empty {display:none}
+#workbench {background:#101a2b; color:#eef6ff; border:1px solid #35465d; border-radius:16px; width:min(900px,96vw); padding:22px; margin:auto; max-height:92vh; overflow:auto}
+#workbench::backdrop {background:#020815ce}
+#workbench h2 {margin:0 auto 0 0; font-size:21px}
+#workbench h3 {margin:18px 0 8px; color:#67e8de}
+#workbench #notice {color:#ffd179; margin:10px 0}
+#workbench .oprow {margin:10px 0}
+#workbench table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums}
+#workbench td,#workbench th {padding:10px 6px; border-bottom:1px solid #324663; text-align:left}
+#workbench .heat {padding:12px; margin:5px 0; border-radius:6px; overflow-wrap:anywhere}
+#workbench p {line-height:1.5}
+#workBody {overflow-x:auto}
+#ops #objectMode[aria-pressed="true"] {background:#0a514d; border-color:#38c8b7}
+.object-catalog {font-size:.8rem; margin:0 0 .8rem; color:var(--text-muted); line-height:1.65}
+.object-catalog summary {color:var(--accent-cyan); cursor:pointer}
+#ops button:disabled {opacity:.55; cursor:wait}

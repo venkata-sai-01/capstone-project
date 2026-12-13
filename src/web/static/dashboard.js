@@ -120,8 +120,14 @@ let pc = null;
             const detections = Array.isArray(data.detections) ? data.detections : [];
             const counts = data.object_counts && typeof data.object_counts === 'object' ? data.object_counts : {};
             document.getElementById('detectionModelLabel').textContent =
-                `Model: ${[data.detection_model, data.auxiliary_model].filter(Boolean).join(' + ') || 'unknown'} · ${detections.length} visible`;
+                `Model: ${[data.detection_model, data.auxiliary_model, data.scene_model].filter(Boolean).join(' + ') || 'unknown'} · ${detections.length} visible`;
 
+            const categories = data.supported_labels || [];
+            const catalog = document.getElementById('categoryNames');
+            const labels = categories.join(' · ');
+            if (catalog.textContent !== labels) catalog.textContent = labels;
+            document.getElementById('categoryCount').textContent =
+                categories.length + ' categories · ' + (data.all_objects ? 'All objects' : 'Vehicles only');
             summary.replaceChildren();
             const countEntries = Object.entries(counts);
             if (!countEntries.length) {
@@ -147,7 +153,7 @@ let pc = null;
                 return;
             }
 
-            detections.slice(0, 30).forEach((detection) => {
+            detections.forEach((detection) => {
                 const item = document.createElement('div');
                 item.className = 'detection-item';
                 const identity = document.createElement('span');
@@ -155,6 +161,7 @@ let pc = null;
                 const score = document.createElement('small');
                 const confidence = Number(detection.confidence);
                 score.textContent = Number.isFinite(confidence) ? `${Math.round(confidence * 100)}%` : 'N/A';
+                if (detection.kind === 'advisory') identity.textContent += ' · Advisory';
                 if (detection.kind === 'vehicle') {
                     const details = [];
                     if (Number.isFinite(detection.speed_kmh)) details.push(detection.speed_kmh + ' km/h');

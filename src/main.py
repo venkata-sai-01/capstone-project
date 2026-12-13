@@ -88,6 +88,7 @@ if __package__:
         evpp_engine, weather_engine, emission_auditor,
     )
     from src.services.advanced_features import advanced_features
+    from src.services.operator_api import register
     from src.services import pilot_assistant
     from src.services.india_vehicle_codes import validate_driver_name
     from src.web.pages import (
@@ -121,6 +122,7 @@ else:
         evpp_engine, weather_engine, emission_auditor,
     )
     from services.advanced_features import advanced_features
+    from services.operator_api import register
     from services import pilot_assistant
     from services.india_vehicle_codes import validate_driver_name
     from web.pages import (
@@ -171,7 +173,8 @@ async def lifespan(_app: FastAPI):
     async def ws_broadcast_loop():
         while True:
             if active_websocket_clients and pipeline_engine is not None:
-                _, meta = pipeline_engine.get_latest_frame_and_telemetry()
+                with pipeline_engine.lock:
+                    meta = dict(pipeline_engine.telemetry)
                 msg = json.dumps(meta)
                 clients = list(active_websocket_clients)
                 results = await asyncio.gather(
@@ -182,11 +185,22 @@ async def lifespan(_app: FastAPI):
                 )
             await asyncio.sleep(0.1)
 
+    async def generate_reports():
+        while True:
+            try:
+                await asyncio.to_thread(engine.operations.scheduled_reports)
+            except Exception:
+                import logging
+                logging.exception("Period report generation failed")
+            await asyncio.sleep(1800)
+
+    reports_task = asyncio.create_task(generate_reports())
     broadcast_task = asyncio.create_task(ws_broadcast_loop())
     yield
 
+    reports_task.cancel()
     broadcast_task.cancel()
-    await asyncio.gather(broadcast_task, return_exceptions=True)
+    await asyncio.gather(broadcast_task, reports_task, return_exceptions=True)
     if pipeline_grabber is not None:
         pipeline_grabber.stop()
     if pipeline_engine is not None:
@@ -441,6 +455,9 @@ def _system_overview() -> Dict[str, Any]:
     }
 
 
+register(app, lambda: pipeline_engine, advanced_features)
+
+
 @app.get("/api/health")
 async def api_health():
     return JSONResponse(await asyncio.to_thread(_database_health_check))
@@ -467,6 +484,9 @@ async def api_detections():
     return JSONResponse({
         "model": telemetry.get("detection_model", os.path.basename(MODEL_PATH)),
         "counts": telemetry.get("object_counts", {}),
+        "scene_model": telemetry.get("scene_model"),
+        "supported_labels": telemetry.get("supported_labels", []),
+        "all_objects": telemetry.get("all_objects", True),
         "detections": telemetry.get("detections", []),
     })
 
@@ -1010,6 +1030,8 @@ if __name__ == "__main__":
         DASHBOARD_UI_URL = f"http://127.0.0.1:{args.dashboard_port}"
     if "DASHBOARD_API_INTERFACE_URL" not in os.environ:
         DASHBOARD_API_INTERFACE_URL = f"http://127.0.0.1:{args.api_interface_port}"
+    if DASHBOARD_UI_URL not in DASHBOARD_ORIGINS:
+        DASHBOARD_ORIGINS.append(DASHBOARD_UI_URL)
     if DASHBOARD_API_INTERFACE_URL not in DASHBOARD_ORIGINS:
         DASHBOARD_ORIGINS.append(DASHBOARD_API_INTERFACE_URL)
     if len({args.port, args.dashboard_port, args.api_interface_port}) != 3:

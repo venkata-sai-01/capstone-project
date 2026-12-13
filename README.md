@@ -1,5 +1,15 @@
 # Traffic safety system
 
+## Operator controls
+
+Start the app with the IDD checkpoint and a local video as shown below. Connect with an operator token. The video and training outputs are local files excluded from Git. For a camera use `--source 0`.
+
+**All objects** uses the IDD detector and, when installed, the local general detector in `assets/models/yolo26n.pt` or `assets/models/yolo26s.onnx`. The combination supports 84 categories. A fresh checkout with only the included IDD model covers ten classes. Extra vehicle predictions are advisory. The dashboard lists the active classes. Fast mode skips extra crops and enhancement, which can reduce detection of small objects.
+
+**Review cases** opens pending events. Check the evidence, enter a reason and either approve or reject. Only approval can create a citation or submit it to the configured gateway. Keep the demo in sandbox mode. Replay covers up to five seconds on each side of a detection. Local operator footage and correction images are unredacted and stored under `data/operations`. Use only authorized footage.
+
+**Correct detections** saves reviewed frames and YOLO annotations for later training. **Analytics & reports** includes camera counts, lighting reviews, PDF downloads and a model comparison. The current comparison uses the available IDD road checkpoint and the earlier pilot on the same 128 frames. The Streamlit dashboard permits write actions only for operators.
+
 ## Final-year BCA demonstration
 
 **Project question.** How reliably can a camera-based detector identify vehicles in mixed Indian traffic, including autorickshaws and motorcycles?

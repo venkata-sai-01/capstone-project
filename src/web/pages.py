@@ -302,7 +302,7 @@ const websocketDetails = document.createElement('div');
 websocketDetails.className = 'details';
 websocketDetails.append(text('p', 'Connect to the telemetry socket and send a JSON settings object. The socket accepts speed_limit, distance_m, conf, line1_y, and line2_y.'));
 const websocketBody = document.createElement('textarea');
-websocketBody.value = JSON.stringify({speed_limit:60,distance_m:20,conf:0.3,line1_y:240,line2_y:520}, null, 2);
+websocketBody.value = JSON.stringify({speed_limit:60,distance_m:20,conf:0.4,line1_y:240,line2_y:520}, null, 2);
 const websocketButton = text('button', 'Connect and send settings', 'primary');
 websocketButton.type = 'button';
 const websocketResponse = document.createElement('div');

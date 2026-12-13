@@ -113,6 +113,7 @@ class YOLO26Detector:
         self.input_height = 640
         self.device = device
         self.tracker = IoUTracker()
+        self.scene_model = None
         self.model_class_count = len(self.names)
         if rickshaw_path and rickshaw_path.is_file() and not any("rickshaw" in n.lower() for n in self.names):
             self.rickshaw_net = cv2.dnn.readNetFromONNX(str(rickshaw_path))
@@ -236,8 +237,26 @@ class YOLO26Detector:
         confidences = detections.conf.cpu().numpy().astype(np.float32)
         return boxes, class_ids, confidences
 
+    def add_scene_model(self, detector, vehicles):
+        """Use disjoint class IDs so secondary tracks cannot become enforcement tracks."""
+        self.scene_model = detector
+        self.scene_names = self.names + detector.names
+        self.road_ids = {i for i, name in enumerate(self.scene_names) if name in vehicles}
+
+    def _scene_duplicate(self, box, category, boxes, classes):
+        for other, reference in zip(boxes, classes):
+            if self.scene_names[category] == self.scene_names[reference]:
+                threshold = .45
+            elif category in self.road_ids and reference in self.road_ids:
+                threshold = .65
+            else:
+                continue
+            if IoUTracker._iou(box, other) >= threshold:
+                return True
+        return False
+
     def infer(
-        self, frame: np.ndarray, confidence_threshold: float
+        self, frame: np.ndarray, confidence_threshold: float, *, scene_frame=None
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, list[str]]:
         frame_height, frame_width = frame.shape[:2]
         all_boxes: list[np.ndarray] = []
@@ -308,13 +327,33 @@ class YOLO26Detector:
             class_ids = np.empty((0,), dtype=int)
             confidences = np.empty((0,), dtype=float)
 
+        names = self.names
+        if scene_frame is not None and self.scene_model is not None:
+            if scene_frame.shape[:2] != frame.shape[:2]:
+                raise ValueError("Scene and traffic frames must share pixel coordinates")
+            names = self.scene_names
+            extra, ids, scores = self.scene_model._predict_region(scene_frame, confidence_threshold)
+            mapped = ids + len(self.names)
+            extra = np.clip(extra, 0, [frame_width, frame_height, frame_width, frame_height])
+            valid = ((scores >= confidence_threshold)
+                     & (extra[:, 2] > extra[:, 0]) & (extra[:, 3] > extra[:, 1]))
+            if valid.any():
+                extra, mapped, scores = extra[valid], mapped[valid], scores[valid]
+                keep = self._nms_indices(extra, mapped, scores)
+                keep = [i for i in keep if not self._scene_duplicate(extra[i], mapped[i], boxes, class_ids)]
+                boxes = np.concatenate((boxes, extra[keep]))
+                class_ids = np.concatenate((class_ids, mapped[keep]))
+                confidences = np.concatenate((confidences, scores[keep]))
+
         track_ids = self.tracker.update(boxes, class_ids)
-        return boxes.astype(int), track_ids, class_ids, confidences, self.names
+        return boxes.astype(int), track_ids, class_ids, confidences, names
 
     def _inference_regions(
         self, image_shape: tuple[int, int]
     ) -> list[tuple[int, int, int, int]]:
         height, width = image_shape
+        if getattr(self, "full_frame_only", False):
+            return [(0, 0, width, height)]
 
         def axis_regions(length: int, input_length: int) -> tuple[int, list[int]]:
             if length <= input_length * self.TILE_SPLIT_THRESHOLD:

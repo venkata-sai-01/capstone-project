@@ -44,7 +44,15 @@ def _load_local_environment() -> None:
 
 
 _load_local_environment()
-MODEL_PATH = _project_path(os.environ.get("YOLO_MODEL_PATH", DEFAULT_MODEL_PATH))
+
+
+def _default_checkpoint() -> str:
+    if os.path.isfile(DEFAULT_MODEL_PATH):
+        return DEFAULT_MODEL_PATH
+    return os.path.join(PROJECT_ROOT, "assets", "models", "idd-road-vehicles-yolo26n.pt")
+
+
+MODEL_PATH = _project_path(os.environ.get("YOLO_MODEL_PATH", "").strip() or _default_checkpoint())
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 if "REPLACE_WITH_APP_PASSWORD" in DATABASE_URL:
     raise RuntimeError(

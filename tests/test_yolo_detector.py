@@ -162,6 +162,24 @@ class YOLO26InferenceTests(unittest.TestCase):
         self.assertEqual(model.calls[0]["conf"], 0.3)
         self.assertEqual(model.calls[0]["device"], "cpu")
 
+    def test_scene_merge_keeps_people_and_extra_cars_without_double_counting(self):
+        detector, _ = self.detector_with_fake_model()
+        detector.names = ["car"]
+        scene, model = self.detector_with_fake_model()
+        scene.names = ["car", "person", "bench"]
+        model.boxes = FakeBoxes([[10,20,50,60], [10,20,50,60], [60,20,100,60],
+                                 [101,20,150,60], [1,2,3,4]],
+                                [0,1,0,2,2], [.95,.85,.75,.65,.1])
+        detector.add_scene_model(scene, vehicles={"car"})
+        frame = np.zeros((100,160,3), dtype=np.uint8)
+        _, tracks, ids, _, names = detector.infer(frame,.4,scene_frame=frame)
+        self.assertEqual([names[i] for i in ids], ["car","person","car","bench"])
+        self.assertNotEqual(ids[0], ids[2])
+        self.assertEqual(len(set(tracks)),4)
+        np.testing.assert_array_equal(tracks, detector.infer(frame,.4,scene_frame=frame)[1])
+        self.assertEqual(len(detector.infer(frame,.4)[0]),1)
+        self.assertEqual(len(model.calls),2)
+
     def test_tracks_cycles_rickshaws_and_motorcycles(self) -> None:
         detector, model = self.detector_with_fake_model()
         detector.names = ["cycle", "auto-rickshaw", "cycle rickshaw", "motorcycle"]

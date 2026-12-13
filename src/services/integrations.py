@@ -736,13 +736,16 @@ class APRTOIntegrationGateway:
         worker_thread.start()
         print(f"[RTO Gateway] {self.dispatch_status.replace('_', ' ').upper()}.")
 
+    def signature_for(self, challan_payload: Dict[str, Any]) -> str:
+        msg = f"{challan_payload['challan_no']}|{challan_payload['plate_number']}|{challan_payload['fine_amount']}|{challan_payload['timestamp']}"
+        signature = hmac.new(
+            self._signing_key.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256
+        ).hexdigest()
+        return signature
+
     def submit_challan_async(self, challan_payload: Dict[str, Any]):
         try:
-            msg = f"{challan_payload['challan_no']}|{challan_payload['plate_number']}|{challan_payload['fine_amount']}|{challan_payload['timestamp']}"
-            signature = hmac.new(
-                self._signing_key.encode("utf-8"), msg.encode("utf-8"), hashlib.sha256
-            ).hexdigest()
-            challan_payload["digital_signature"] = signature
+            challan_payload["digital_signature"] = self.signature_for(challan_payload)
 
             mined_block = blockchain_ledger.mint_challan_block(challan_payload)
             challan_payload["blockchain_block_index"] = mined_block["index"]
@@ -1202,6 +1205,7 @@ class DynamicTrafficGrabber:
             self.cap.release()
             self.cap = None
 
+        self.duration = None
         if isinstance(src, int):
             self.cap = cv2.VideoCapture(src)
         elif isinstance(src, str):
@@ -1222,6 +1226,11 @@ class DynamicTrafficGrabber:
             self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(self.height))
             self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1.0)
             self.has_source = True
+            if isinstance(src, str) and os.path.isfile(src):
+                fps = self.cap.get(cv2.CAP_PROP_FPS)
+                total = self.cap.get(cv2.CAP_PROP_FRAME_COUNT)
+                if fps > 0 and total > 0:
+                    self.duration = (total/fps, fps)
             self.watchdog.ping()
             print(f"[DynamicGrabber] Ingestion Pipeline Active on: {src}")
         else:

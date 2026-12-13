@@ -28,8 +28,8 @@ MAX_ROWS = 1000
 
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
-from src.config import DATABASE_URL, DASHBOARD_API_URL
-from src.auth import AuthenticationConfigurationError, authenticate_token
+from src.config import DATABASE_URL, DASHBOARD_API_URL, SQLITE_DATABASE_DIR
+from src.auth import AuthenticationConfigurationError, OPERATOR, authenticate_token
 from src.services.advanced_features import advanced_features
 
 
@@ -74,7 +74,7 @@ def read_table(database: str, table: str) -> tuple[list[str], list[dict], int]:
             ) from exc
         return columns, [dict(zip(columns, row)) for row in raw_rows], total
 
-    path = DATA_DIR / database
+    path = Path(SQLITE_DATABASE_DIR) / database
     if not path.is_file():
         raise FileNotFoundError(f"Database file not found: {path}")
 
@@ -221,7 +221,7 @@ def render_overview() -> None:
     else:
         show_records(
             columns,
-            sorted(rows, key=lambda row: row.get("timestamp", ""), reverse=True)[:10],
+            sorted(rows, key=lambda row: row.get("timestamp", row.get("Timestamp", "")), reverse=True)[:10],
             "No violation records are available yet.",
             "Recent traffic violation records",
         )
@@ -350,6 +350,7 @@ def render_blockchain() -> None:
 
 def render_advanced_features() -> None:
     st.header("Advanced traffic intelligence")
+    operator = authenticate_token(st.session_state.get("access_token", "")) == OPERATOR
     tab_voice, tab_appeals, tab_queue, tab_duplicate, tab_risk, tab_quality, tab_privacy = (
         st.tabs(
             [
@@ -386,7 +387,7 @@ def render_advanced_features() -> None:
         appeal_plate = st.text_input("Appeal vehicle plate")
         reason = st.text_area("Appeal reason")
         evidence = st.text_input("Fresh evidence path")
-        if st.button("Submit appeal"):
+        if st.button("Submit appeal", disabled=not operator) and operator:
             if challan and appeal_plate and reason:
                 st.success(str(advanced_features.submit_appeal(
                     challan,
@@ -409,12 +410,12 @@ def render_advanced_features() -> None:
     with tab_queue:
         st.subheader("Offline challan queue")
         st.write(advanced_features.list_offline_queue())
-        if st.button("Queue demo challan"):
+        if st.button("Queue demo challan", disabled=not operator) and operator:
             st.success(str(advanced_features.enqueue_offline_challan({
                 "challan_no": "DEMO-OFFLINE",
                 "status": "pending_network",
             })))
-        if st.button("Synchronize queued challans"):
+        if st.button("Synchronize queued challans", disabled=not operator) and operator:
             st.success(str(advanced_features.sync_offline_queue()))
 
     with tab_duplicate:
@@ -422,7 +423,7 @@ def render_advanced_features() -> None:
         duplicate_plate = st.text_input("Plate to check", value="AP16BX1234")
         duplicate_type = st.text_input("Violation", value="no helmet")
         duplicate_challan = st.text_input("Challan number", value="ECHALLAN-DEMO")
-        if st.button("Check for duplicate"):
+        if st.button("Check for duplicate", disabled=not operator) and operator:
             st.json(advanced_features.is_duplicate(
                 duplicate_plate,
                 duplicate_type,
@@ -455,7 +456,7 @@ def render_advanced_features() -> None:
             actual = st.selectbox("Reviewed actual outcome", ["violation", "no_violation"], index=None)
             predicted = st.selectbox("Predicted outcome", ["violation", "no_violation"], index=None)
             confidence = st.slider("Model confidence", 0.0, 1.0, 0.75, key="quality_conf")
-            if st.button("Record result", disabled=not (actual and predicted)):
+            if st.button("Record result", disabled=not (operator and actual and predicted)) and operator:
                 advanced_features.record_model_quality(
                     camera,
                     lighting,
@@ -494,7 +495,7 @@ def main() -> None:
     if role is None:
         st.info("Enter a valid viewer or operator token to access traffic and citizen records.")
         st.stop()
-    st.sidebar.caption(f"Authenticated as {role}; access is read-only.")
+    st.sidebar.caption("Operator access" if role == OPERATOR else "Viewer access (read-only)")
     page = st.navigation(
         [
             st.Page(render_overview, title="Overview", icon=":material/dashboard:", default=True),

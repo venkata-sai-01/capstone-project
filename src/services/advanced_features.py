@@ -431,10 +431,18 @@ class AdvancedTrafficFeatures:
         total = len(rows)
         reviewed = [(self._review_label(row[0]), self._review_label(row[1])) for row in rows]
         reviewed = [(actual, predicted) for actual, predicted in reviewed if actual and predicted]
+        lighting = {}
+        for actual, predicted, _, condition, _ in rows:
+            a, p = self._review_label(actual), self._review_label(predicted)
+            if a and p:
+                group = lighting.setdefault(str(condition).lower(), {"correct": 0, "total": 0})
+                group["total"] += 1
+                group["correct"] += int(a == p)
         correct = sum(actual == predicted for actual, predicted in reviewed)
         average_confidence = round(sum(float(row[2]) for row in rows) / total, 2) if total else 0.0
         return {
             "total_events": total,
+            "lighting": lighting,
             "reviewed_examples": len(reviewed),
             "correct_predictions": correct,
             "accuracy": round(correct / len(reviewed) * 100, 2) if reviewed else None,

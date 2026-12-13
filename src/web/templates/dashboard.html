@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">  
     <title>Real-Time Multi-Hazard Traffic Surveillance and Automated e-Challan System using Edge YOLO and WebRTC</title>  
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">  
+    <link rel="stylesheet" href="/static/operations.css">
     <link rel="stylesheet" href="/static/dashboard.css">  
 </head>  
 <body>  
@@ -39,6 +40,28 @@
                     <a href="#source-controls">Change video source</a>
                 </div>
             </section>  
+
+            <section id="ops" class="panel-card">
+                <div class="oprow">
+                    <strong data-i="Operations">Operations</strong>
+                    <select id="language" aria-label="Language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="te">తెలుగు</option></select>
+                    <span id="cameraState" role="status">Connect to view camera health</span>
+                </div>
+                <progress id="completion" max="100" hidden></progress>
+                <div id="eta"></div>
+                <div class="oprow">
+                    <button id="objectMode" aria-pressed="true" aria-label="All objects">All objects</button>
+                    <button id="fastMode" aria-pressed="false" title="Single pass without enhancement">Fast mode</button>
+                    <button id="openReview" data-i="Review cases">Review cases</button><span id="pending"></span>
+                    <button id="openCorrection" data-i="Correct detections">Correct detections</button>
+                    <button id="openAnalytics" data-i="Analytics &amp; reports">Analytics &amp; reports</button>
+                </div>
+                <dialog id="workbench" aria-labelledby="workTitle">
+                    <div class="oprow"><h2 id="workTitle"></h2><button id="closeWork" data-i="Close">Close</button></div>
+                    <div id="notice" role="status"></div>
+                    <div id="workBody"></div>
+                </dialog>
+            </section>
 
             <nav class="dashboard-nav" aria-label="Dashboard sections">
                 <a href="#live-view">Live view</a>
@@ -100,6 +123,10 @@
                     <span>Local Object Detection Demo</span>
                     <span id="detectionModelLabel" style="color: var(--text-muted); font-size: 0.72rem;">Waiting for model</span>
                 </div>
+                <details class="object-catalog">
+                    <summary id="categoryCount">Supported categories</summary>
+                    <p id="categoryNames"></p>
+                </details>
                 <div class="detection-summary" id="detectionSummary">
                     <span class="overview-delta">Waiting for detector telemetry...</span>
                 </div>
@@ -228,8 +255,8 @@
                 <label for="driverSide">Driver position in a front-facing view</label>
                 <select id="driverSide" onchange="pushSettings()"><option value="off">Unknown / mixed views</option><option value="left">Image left</option><option value="right">Image right</option></select>
                 <div class="control-row">
-                    <label for="confRange">Detection Confidence Threshold <span id="confLabel">30%</span></label>
-                    <input type="range" id="confRange" min="15" max="85" step="5" value="30" oninput="pushSettings()">
+                    <label for="confRange">Detection Confidence Threshold <span id="confLabel">40%</span></label>
+                    <input type="range" id="confRange" min="15" max="85" step="5" value="40" oninput="pushSettings()">
                 </div>
                 <div class="control-row">  
                     <label for="limitRange">Speed Limit <span id="limitLabel">60 km/h</span></label>
@@ -261,6 +288,7 @@
         </aside>
     </main>  
 
-    <script src="/static/dashboard.js" defer></script>  
+    <script src="/static/dashboard.js" defer></script>
+    <script src="/static/operations.js" defer></script>
 </body>  
 </html>  

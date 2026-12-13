@@ -9,6 +9,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+from .operations import Operations
 from .road_measurements import DriverBeltClassifier, Passage
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
@@ -61,11 +62,28 @@ class APPoliceRadarSafetyEngine:
         "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"
     }
 
-    def __init__(self, grabber: DynamicTrafficGrabber, model_path: str = DEFAULT_MODEL_PATH):
+    def __init__(self, grabber: DynamicTrafficGrabber, model_path: str = MODEL_PATH):
         self.grabber = grabber
         self.device = "cpu"
-        self.model = YOLO26Detector(model_path, rickshaw_path=Path(DEFAULT_MODEL_PATH).with_name('autorickshaw.onnx'))
+        self.operations = Operations()
+        if Path(model_path).suffix.lower() == ".pt" and os.getenv("TRAFFIC_DEVICE", "auto") != "cpu":
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.zeros(1, device="cuda")
+                    self.device = "cuda:0"
+            except (ImportError, OSError, RuntimeError):
+                pass
+        self.fast_mode = os.getenv("TRAFFIC_FAST") == "1"
+        self.all_objects = os.getenv("TRAFFIC_ALL_OBJECTS", "1") != "0"
+        self.model = YOLO26Detector(model_path, device=self.device, rickshaw_path=Path(DEFAULT_MODEL_PATH).with_name('autorickshaw.onnx'))
         self.model_path = self.model.loaded_path
+        general = Path(DEFAULT_MODEL_PATH)
+        compact = general.with_name("yolo26n.pt")
+        if self.model_path.suffix.lower() == ".pt" and compact.is_file():
+            general = compact
+        if len(self.model.names) < 80 and general.is_file():
+            self.model.add_scene_model(YOLO26Detector(general, device=self.device), self.VEHICLE_CLASSES)
         self.auxiliary_model = "autorickshaw.onnx" if self.model.rickshaw_net is not None else None
 
         self.belt_classifier = DriverBeltClassifier(Path(DEFAULT_MODEL_PATH).with_name("driver-seatbelt.onnx"))
@@ -78,7 +96,7 @@ class APPoliceRadarSafetyEngine:
         self.adaptivity_engine = EnvironmentalAdaptivityEngine()
         self.roi_masker = DynamicROIMasker(width=1280, height=720)
 
-        self.conf_threshold: float = 0.30
+        self.conf_threshold: float = 0.40
         self.speed_limit_kmh: float = 60.0
         self.calibration_distance_m: float = 20.0
 
@@ -252,7 +270,19 @@ class APPoliceRadarSafetyEngine:
         v_key = f"{plate}_{violation_type}"
         if v_key in self.processed_violations:
             return
+        if violation_type not in AP_STATUTORY_PENALTIES:
+            return
+        evidence = frame.copy()
+        left, top, right, bottom = map(int, box)
+        cv2.rectangle(evidence, (left, top), (right, bottom), (0, 180, 255), 3)
+        self.operations.propose(evidence, plate=plate, track_id=int(track_id), v_type=v_type,
+                                violation_type=violation_type, speed=float(speed),
+                                limit=self.frame_limit, box=list(map(int, box)),
+                                captured=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
         self.processed_violations.add(v_key)
+
+    def issue_reviewed(self, frame, *, plate, track_id, v_type, violation_type, speed,
+                       limit, box, captured, camera, position):
 
         vahan_data = vahan_db.resolve_plate_to_profile(plate, v_type)
         cctns_hit = ap_cctns_radar.check_hotlist(plate)
@@ -262,20 +292,17 @@ class APPoliceRadarSafetyEngine:
         hsrp_res = hsrp_engine.audit_plate_format(plate)
         emission_auditor.compute_vehicle_emission(vahan_data, speed)
 
-        timestamp_full = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        timestamp_full = captured
         timestamp_file = datetime.now().strftime("%Y%m%d_%H%M%S")
         district_str = str(vahan_data["district"])
         challan_no = f"CH-{district_str[:3].upper()}-{random.randint(1000000, 9999999)}"
         snapshot_filename = f"{self.snapshot_dir}/eChallan_{challan_no}_{timestamp_file}.jpg"
 
-        sec_data = AP_STATUTORY_PENALTIES.get(violation_type, AP_STATUTORY_PENALTIES["overspeed_lmv"])
+        sec_data = AP_STATUTORY_PENALTIES[violation_type]
         fine_amount = int(sec_data["fine"])
-        if violation_type in ["overspeed_lmv", "overspeed_hmv"] and (speed - self.speed_limit_kmh) > 30:
+        if violation_type in ["overspeed_lmv", "overspeed_hmv"] and (speed - limit) > 30:
             fine_amount += 1000
 
-        self.total_violations += 1
-        self.total_fines_inr += fine_amount
-        self.district_violation_counts[district_str] = self.district_violation_counts.get(district_str, 0) + 1
 
         telugu_sms = f"ట్రాఫిక్ ఎన్ఫోర్స్మెంట్ శాఖ: మీ వాహనం {plate} పై {sec_data['desc_te']} కారణముగా చలానా రూ. {fine_amount} జారీ చేయబడింది. చలానా నెం: {challan_no}."
 
@@ -289,7 +316,7 @@ class APPoliceRadarSafetyEngine:
             "district": district_str,
             "vehicle_type": v_type,
             "speed_kmh": round(speed, 1),
-            "speed_limit_kmh": int(self.speed_limit_kmh),
+            "speed_limit_kmh": int(limit),
             "violation_code": violation_type,
             "statutory_act": sec_data["section"],
             "fine_amount": fine_amount,
@@ -298,18 +325,17 @@ class APPoliceRadarSafetyEngine:
             "hsrp_compliant": hsrp_res["is_hsrp_compliant"],
             "state": "Andhra Pradesh"
         }
-        ap_rto_gateway.submit_challan_async(rto_payload)
         timeseries_logger.log_point(track_id, plate, speed, status=violation_type)
 
         citation_frame = frame.copy()
         cv2.rectangle(citation_frame, (0, 0), (1280, 115), (20, 25, 110), -1)
-        cv2.putText(citation_frame, "AUTOMATED E-CHALLAN CITATION | TRAFFIC SURVEILLANCE & ENFORCEMENT", (30, 30),
+        cv2.putText(citation_frame, "REVIEWED DEMO CITATION | TRAFFIC SURVEILLANCE & ENFORCEMENT", (30, 30),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
         cv2.putText(citation_frame,
                     f"Challan: {challan_no} | Owner: {vahan_data['owner_name']} | Plate: {plate} ({district_str})",
                     (30, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (0, 255, 255), 2)
         cv2.putText(citation_frame,
-                    f"{sec_data['section']} | Fine: Rs. {fine_amount:,} | Speed: {speed:.1f} km/h (Limit: {int(self.speed_limit_kmh)} km/h)",
+                    f"{sec_data['section']} | Fine: Rs. {fine_amount:,} | Speed: {speed:.1f} km/h (Limit: {int(limit)} km/h)",
                     (30, 84), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (100, 255, 100), 2)
         if cctns_hit:
             cv2.putText(citation_frame, f"⚠️ HOTLIST ALERT: {cctns_hit['reason']}", (30, 106), cv2.FONT_HERSHEY_SIMPLEX,
@@ -317,14 +343,15 @@ class APPoliceRadarSafetyEngine:
 
         x1, y1, x2, y2 = int(box[0]), int(box[1]), int(box[2]), int(box[3])
         cv2.rectangle(citation_frame, (x1, y1), (x2, y2), (0, 0, 255), 3)
-        cv2.imwrite(snapshot_filename, citation_frame)
+        if not cv2.imwrite(snapshot_filename, citation_frame):
+            raise OSError("Cannot save reviewed evidence")
 
         violation_row = [
             timestamp_full, challan_no, plate, vahan_data["owner_name"], vahan_data["dl_number"],
             vahan_data["veh_class"], district_str, vahan_data["dto_office"], vahan_data["make_model"],
-            vahan_data["fuel_type"], vahan_data["fastag_id"], round(speed, 1), int(self.speed_limit_kmh),
+            vahan_data["fuel_type"], vahan_data["fastag_id"], round(speed, 1), int(limit),
             sec_data["section"], telugu_sms, fine_amount, cctns_hit["severity"] if cctns_hit else "CLEAR",
-            rto_payload.get("digital_signature", "DIGITALLY_SIGNED"), snapshot_filename
+            ap_rto_gateway.signature_for(rto_payload), snapshot_filename
         ]
         if DATABASE_URL:
             conn = _connect_database("traffic_registry.db")
@@ -344,6 +371,7 @@ class APPoliceRadarSafetyEngine:
             writer = csv.writer(f)
             writer.writerow(violation_row)
 
+        ap_rto_gateway.submit_challan_async(rto_payload)
         event: Dict[str, Any] = {
             "timestamp": datetime.now().strftime("%H:%M:%S"),
             "challan_no": challan_no,
@@ -356,13 +384,18 @@ class APPoliceRadarSafetyEngine:
             "speed": round(speed, 1),
             "fine": fine_amount,
             "cctns_alert": cctns_hit["severity"] if cctns_hit else None,
-            "rto_sync": "SYNCED",
+            "rto_sync": "REVIEWED",
             "blockchain_block": rto_payload.get("blockchain_block_index", len(blockchain_ledger.chain)),
             "snapshot_url": f"/api/view_snapshot?file={os.path.basename(snapshot_filename)}"
         }
-        self.violation_events.append(event)
-        if len(self.violation_events) > 30:
-            self.violation_events.pop(0)
+        with self.lock:
+            self.total_violations += 1
+            self.total_fines_inr += fine_amount
+            self.district_violation_counts[district_str] = self.district_violation_counts.get(district_str, 0) + 1
+            self.violation_events.append(event)
+            if len(self.violation_events) > 30:
+                self.violation_events.pop(0)
+        return challan_no
 
     def _inference_worker(self):
         fps_tracker = 0
@@ -387,6 +420,8 @@ class APPoliceRadarSafetyEngine:
                     if dispatch_status == "sandbox_simulation"
                     else f"External successes: {ap_rto_gateway.total_dispatched}"
                 )
+                self.model.full_frame_only = self.fast_mode
+                all_objects = self.all_objects
                 conf = self.conf_threshold
                 speed_limit = self.speed_limit_kmh
                 distance_m = self.calibration_distance_m
@@ -398,7 +433,10 @@ class APPoliceRadarSafetyEngine:
                 divider_x = self.divider_x
                 driver_side = self.driver_side if self.settings_source == version else "off"
 
-            settings = (version, l1_y, l2_y, distance_m, calibrated, direction, driver_side, divider_x)
+            self.frame_limit = speed_limit
+            self.operations.observe(raw_bgr, current_time, version, has_source, self.grabber.src,
+                                    getattr(self.grabber, "duration", None), self.telemetry["fps"])
+            settings = (version, self.model.full_frame_only, l1_y, l2_y, distance_m, calibrated, direction, driver_side, divider_x)
             if settings != previous_settings or (previous_time is not None and current_time < previous_time):
                 belt_history.clear()
                 self.passages.clear()
@@ -411,11 +449,12 @@ class APPoliceRadarSafetyEngine:
             weather_stats = weather_engine.analyze_frame_visibility(raw_bgr)
             evpp_status = evpp_engine.evaluate_cycle()
 
-            enhanced_bgr = self.adaptivity_engine.enhance_frame(raw_bgr, apply_clahe=True, gamma=1.05)
+            enhanced_bgr = (raw_bgr if self.model.full_frame_only else
+                            self.adaptivity_engine.enhance_frame(raw_bgr, apply_clahe=True, gamma=1.05))
             masked_input = self.roi_masker.apply(enhanced_bgr)
 
             boxes, track_ids, class_ids, confidences, model_names = self.model.infer(
-                masked_input, conf
+                masked_input, conf, scene_frame=raw_bgr if all_objects and has_source else None
             )
 
             annotated_frame = raw_bgr.copy()
@@ -496,6 +535,10 @@ class APPoliceRadarSafetyEngine:
                 lane_assignments[t_id] = lane_num
                 obj_name = self._class_name(c_id, model_names)
                 obj_kind = self._object_kind(obj_name)
+                if has_source and c_id >= len(self.model.names) and obj_kind == "vehicle":
+                    obj_kind = "advisory"
+                if not all_objects and obj_kind != "vehicle":
+                    continue
                 score = float(max(0.0, min(1.0, confidence)))
                 object_counts[obj_name] = object_counts.get(obj_name, 0) + 1
                 detections.append({
@@ -530,13 +573,13 @@ class APPoliceRadarSafetyEngine:
                     )
                     continue
 
-                if obj_kind == "object":
+                if obj_kind in ("object", "advisory"):
                     draw_detection_overlay(
                         annotated_frame,
                         (x1, y1, x2, y2),
                         f"{obj_name.title()} {score:.2f}",
                         obj_name,
-                        f"Track #{t_id}",
+                        f"Track #{t_id}" + (" | Advisory" if obj_kind == "advisory" else ""),
                     )
                     continue
 
@@ -670,6 +713,7 @@ class APPoliceRadarSafetyEngine:
                 fps_tracker = 0
                 last_time = now
 
+            self.operations.sample(active_count, raw_bgr, detections)
             annotated_rgb = cv2.cvtColor(np.ascontiguousarray(annotated_frame, dtype=np.uint8), cv2.COLOR_BGR2RGB)
             with self.lock:
                 self.latest_annotated_rgb = annotated_rgb
@@ -695,6 +739,10 @@ class APPoliceRadarSafetyEngine:
                     "driver_side": driver_side,
                     "detection_model": self.model_path.name,
                     "auxiliary_model": self.auxiliary_model,
+                    "scene_model": (self.model.scene_model.loaded_path.name
+                                    if all_objects and has_source and self.model.scene_model else None),
+                    "all_objects": all_objects,
+                    "supported_labels": self.supported_labels(all_objects) if has_source else sorted(object_counts),
                     "incidents": self.active_incidents_list,
                     "acoustic": acoustic_data,
                     "predictive_risk_score": self.corridor_risk_index,
@@ -717,6 +765,11 @@ class APPoliceRadarSafetyEngine:
             remaining_frame_time = minimum_frame_interval - (time.perf_counter() - t_start)
             if remaining_frame_time > 0:
                 time.sleep(remaining_frame_time)
+
+    def supported_labels(self, all_objects):
+        names = self.model.scene_names if all_objects and self.model.scene_model else self.model.names
+        labels = {self._class_name(i, names) for i in range(len(names))}
+        return sorted(label for label in labels if all_objects or self._object_kind(label) == "vehicle")
 
     def latest_vehicle_count(self) -> Optional[int]:
         with self.lock:
