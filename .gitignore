@@ -10,6 +10,7 @@ data/*.db-*
 data/traffic_violations_log.csv
 *.pt
 assets/models/*.onnx
+datasets/idd_vehicle_pilot/
 uploads/*
 !uploads/.gitkeep
 !uploads/citizen_uploads/
@@ -20,3 +21,11 @@ uploads/videos/*
 !uploads/videos/.gitkeep
 evidence/violations/*
 !evidence/violations/.gitkeep
+# Local downloads, training outputs and runtime data
+datasets/**/.complete/
+datasets/**/*.zip
+datasets/**/*.kaggle-partial
+runs/
+*.log
+data/operations/
+!assets/models/idd-road-vehicles-yolo26n.pt
