@@ -29,3 +29,9 @@ runs/
 *.log
 data/operations/
 !assets/models/idd-road-vehicles-yolo26n.pt
+
+# Downloaded dataset splits and generated PDF bundles
+datasets/indian_driving_dataset_idd/IDDDetectionsYOLODataset/*/images/
+datasets/indian_driving_dataset_idd/IDDDetectionsYOLODataset/*/labels/
+datasets/**/*.cache
+output/pdf/*.zip
