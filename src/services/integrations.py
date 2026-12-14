@@ -642,7 +642,6 @@ class CitizenSafetyPortalEngine:
         }
 
         with self.lock:
-            self.reports.insert(0, report)
             cur = self.conn.cursor()
             # language=sqlite
             cur.execute("INSERT INTO citizen_reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
@@ -651,6 +650,7 @@ class CitizenSafetyPortalEngine:
                 report["contact_phone"], report["status"], report["media_path"]
             ))
             self.conn.commit()
+            self.reports.insert(0, report)
 
         return report
 
@@ -756,9 +756,7 @@ class APRTOIntegrationGateway:
             print("[RTO Gateway] Buffer full. Record dropped.")
 
     def _dispatcher_worker(self):
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        loop.run_until_complete(self._async_dispatch_loop())
+        asyncio.run(self._async_dispatch_loop())
 
     async def _async_dispatch_loop(self):
         while self.running:
@@ -1206,6 +1204,10 @@ class DynamicTrafficGrabber:
             self.cap = None
 
         self.duration = None
+        if src == "synthetic_sim":
+            self.cap = None
+            self.has_source = False
+            return
         if isinstance(src, int):
             self.cap = cv2.VideoCapture(src)
         elif isinstance(src, str):

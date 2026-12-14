@@ -36,8 +36,10 @@ def _load_local_environment() -> None:
             key, separator, value = entry.partition("=")
             key = key.strip()
             value = value.strip()
-            if not separator or not key or not value:
+            if not separator or not key:
                 raise ValueError(f"Invalid .env entry on line {line_number}.")
+            if not value:
+                continue
             if value[:1] in {"'", '"'} and value[-1:] == value[:1]:
                 value = value[1:-1]
             os.environ.setdefault(key, value)

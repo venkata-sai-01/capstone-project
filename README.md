@@ -148,6 +148,7 @@ and a dependency vulnerability audit on pushes and pull requests. Run the
 same core checks locally with:
 
 ```powershell
+.\.venv\Scripts\python.exe -m pip install pytest httpx httpx2
 .\.venv\Scripts\python.exe -m compileall -q src dashboard scripts tests
 .\.venv\Scripts\python.exe -m pytest -q
 ```

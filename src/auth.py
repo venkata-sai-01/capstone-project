@@ -25,6 +25,8 @@ def configured_tokens() -> dict[str, str]:
         raise AuthenticationConfigurationError(
             f"Access tokens must each contain at least {MIN_TOKEN_LENGTH} characters."
         )
+    if not viewer.isascii() or not operator.isascii():
+        raise AuthenticationConfigurationError("Access tokens must contain only ASCII characters.")
     if hmac.compare_digest(viewer, operator):
         raise AuthenticationConfigurationError(
             "Viewer and operator access tokens must be different."
@@ -33,7 +35,7 @@ def configured_tokens() -> dict[str, str]:
 
 
 def authenticate_token(token: Optional[str]) -> Optional[str]:
-    if not isinstance(token, str) or not token:
+    if not isinstance(token, str) or not token or not token.isascii():
         return None
     tokens = configured_tokens()
     for role, configured in tokens.items():

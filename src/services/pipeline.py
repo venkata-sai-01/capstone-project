@@ -228,8 +228,9 @@ class APPoliceRadarSafetyEngine:
                 self.conf_threshold = max(0.05, min(0.99, float(conf)))
             if line1_y is not None:
                 self.line1_y = max(50, min(650, int(line1_y)))
-            if line2_y is not None:
-                self.line2_y = max(self.line1_y + 30, min(700, int(line2_y)))
+            if line1_y is not None or line2_y is not None:
+                end = self.line2_y if line2_y is None else int(line2_y)
+                self.line2_y = max(self.line1_y + 30, min(700, end))
 
     def _get_or_create_plate(self, track_id: int, v_type: str) -> str:
         if track_id not in self.vehicle_plates:

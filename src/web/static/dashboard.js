@@ -502,8 +502,7 @@ let pc = null;
                 const result = await resp.json();
                 if (!resp.ok) throw new Error(result.detail || `Upload failed (HTTP ${resp.status}).`);
                 resetCameraSettings();
-                document.getElementById('uploadStatusText').innerText = "Active: " + file.name;
-                document.getElementById('videoSourceStatus').textContent = 'Video source: uploaded video';
+                showActiveSource(result.video_source, file.name);
             } catch (error) {
                 document.getElementById('uploadStatusText').innerText = error.message || 'Upload failed.';
             } finally {
@@ -511,15 +510,25 @@ let pc = null;
             }
         }  
 
-        async function switchSourceMode(mode) {  
+        function showActiveSource(source, filename) {
+            const name = {
+                camera: 'camera',
+                simulator: 'built-in simulator (demo)',
+                uploaded_video: 'uploaded video'
+            }[source];
+            document.getElementById('uploadStatusText').innerText = name
+                ? 'Active: ' + (source === 'uploaded_video' && filename ? filename : name)
+                : 'Video pipeline unavailable.';
+            document.getElementById('videoSourceStatus').textContent = 'Video source: ' + (name || 'unknown');
+        }
+
+        async function switchSourceMode(mode) {
             try {
                 const response = await fetch('/api/switch_source?source=' + encodeURIComponent(mode), { method: 'POST' });
                 const result = await response.json();
                 if (!response.ok) throw new Error(result.detail || `Source change failed (HTTP ${response.status}).`);
                 resetCameraSettings();
-                const sourceName = mode === '0' ? 'camera' : 'built-in simulator (demo)';
-                document.getElementById('uploadStatusText').innerText = `Active: ${sourceName}`;
-                document.getElementById('videoSourceStatus').textContent = `Video source: ${sourceName}`;
+                showActiveSource(result.video_source);
             } catch (error) {
                 document.getElementById('uploadStatusText').innerText = error.message || 'Source change failed.';
             }

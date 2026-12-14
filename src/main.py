@@ -19,14 +19,14 @@ from contextlib import asynccontextmanager
 from contextlib import closing
 from datetime import datetime
 from fractions import Fraction
-from typing import Any, Deque, Dict, List, Optional, Set, Tuple, TypedDict, Union
+from typing import Any, Literal, Deque, Dict, List, Optional, Set, Tuple, TypedDict, Union
 from urllib.parse import unquote, urlparse
 
 import aiohttp
 import cv2
 import numpy as np
 import pg8000.dbapi
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 import uvicorn
 from aiortc import MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
 from aiortc.contrib.media import MediaRelay
@@ -196,19 +196,22 @@ async def lifespan(_app: FastAPI):
 
     reports_task = asyncio.create_task(generate_reports())
     broadcast_task = asyncio.create_task(ws_broadcast_loop())
-    yield
-
-    reports_task.cancel()
-    broadcast_task.cancel()
-    await asyncio.gather(broadcast_task, reports_task, return_exceptions=True)
-    if pipeline_grabber is not None:
-        pipeline_grabber.stop()
-    if pipeline_engine is not None:
-        pipeline_engine.stop()
-    acoustic_radar.stop()
-    ap_rto_gateway.stop()
-    await asyncio.gather(*[pc.close() for pc in peer_connections], return_exceptions=True)
-    peer_connections.clear()
+    try:
+        yield
+    finally:
+        reports_task.cancel()
+        broadcast_task.cancel()
+        await asyncio.gather(broadcast_task, reports_task, return_exceptions=True)
+        if pipeline_grabber is not None:
+            pipeline_grabber.stop()
+        if pipeline_engine is not None:
+            pipeline_engine.stop()
+        acoustic_radar.stop()
+        ap_rto_gateway.stop()
+        await asyncio.gather(*[pc.close() for pc in peer_connections], return_exceptions=True)
+        peer_connections.clear()
+        active_websocket_clients.clear()
+        pipeline_grabber = pipeline_engine = master_track = None
 
 
 app = FastAPI(
@@ -327,6 +330,24 @@ app.add_middleware(
 )
 
 
+class TelemetrySettings(BaseModel):
+    speed_limit: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    distance_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    conf: float | None = Field(default=None, allow_inf_nan=False)
+    line1_y: int | None = None
+    line2_y: int | None = None
+    calibrated: bool | None = None
+    direction: Literal["either", "up", "down", "left_up", "left_down"] | None = None
+    divider_x: int | None = None
+    driver_side: Literal["off", "left", "right"] | None = None
+
+
+def apply_settings(data):
+    settings = TelemetrySettings.model_validate(data)
+    if pipeline_engine is not None:
+        pipeline_engine.update_params(**settings.model_dump(exclude_none=True))
+
+
 @app.websocket("/ws/telemetry")
 async def websocket_telemetry(websocket: WebSocket):
     origin = websocket.headers.get("origin")
@@ -377,18 +398,10 @@ async def websocket_telemetry(websocket: WebSocket):
             if role != OPERATOR:
                 await websocket.send_json({"error": "Operator access is required to change settings."})
                 continue
-            if pipeline_engine is not None:
-                pipeline_engine.update_params(
-                    speed_limit=data.get("speed_limit"),
-                    distance_m=data.get("distance_m"),
-                    conf=data.get("conf"),
-                    line1_y=data.get("line1_y"),
-                    line2_y=data.get("line2_y"),
-                    calibrated=data.get("calibrated"),
-                    direction=data.get("direction"),
-                    divider_x=data.get("divider_x"),
-                    driver_side=data.get("driver_side")
-                )
+            try:
+                apply_settings(data)
+            except ValidationError:
+                await websocket.send_json({"error": "Invalid telemetry settings."})
     except (WebSocketDisconnect, ConnectionResetError, RuntimeError):
         pass
     finally:
@@ -516,40 +529,27 @@ async def index():
 # 19. Endpoints, WebRTC Signaling & Integrated APIs
 # ===========================================================================
 
+class VideoOffer(BaseModel):
+    sdp: str = Field(min_length=1)
+    type: Literal["offer"]
+
+
 @app.post("/offer")
-async def offer(request: Request):
-    params = await request.json()
-    client_offer = RTCSessionDescription(sdp=params["sdp"], type=params["type"])
-
-    pc = RTCPeerConnection()
-    peer_connections.add(pc)
-
+async def offer(params: VideoOffer):
     if master_track is None:
         raise HTTPException(status_code=503, detail="WebRTC master track not initialized")
 
-    relayed_track = relay.subscribe(master_track)
-    pc.addTrack(relayed_track)
+    client_offer = RTCSessionDescription(sdp=params.sdp, type=params.type)
+    pc = RTCPeerConnection()
 
     @pc.on("datachannel")
     def on_datachannel(channel):
         @channel.on("message")
         def on_message(msg):
             try:
-                data = json.loads(msg)
-                if pipeline_engine is not None:
-                    pipeline_engine.update_params(
-                        speed_limit=data.get("speed_limit"),
-                        distance_m=data.get("distance_m"),
-                        conf=data.get("conf"),
-                        line1_y=data.get("line1_y"),
-                        line2_y=data.get("line2_y"),
-                        calibrated=data.get("calibrated"),
-                        direction=data.get("direction"),
-                        divider_x=data.get("divider_x"),
-                        driver_side=data.get("driver_side")
-                    )
-            except (json.JSONDecodeError, KeyError, ValueError) as e:
-                print(f"[DataChannel Error] {e}")
+                apply_settings(json.loads(msg))
+            except (TypeError, ValueError):
+                channel.send(json.dumps({"error": "Invalid telemetry settings."}))
 
     @pc.on("connectionstatechange")
     async def on_connectionstatechange():
@@ -557,11 +557,19 @@ async def offer(request: Request):
             await pc.close()
             peer_connections.discard(pc)
 
-    await pc.setRemoteDescription(client_offer)
-    answer = await pc.createAnswer()
-    await pc.setLocalDescription(answer)
-
-    return {"sdp": pc.localDescription.sdp, "type": pc.localDescription.type}
+    try:
+        peer_connections.add(pc)
+        pc.addTrack(relay.subscribe(master_track))
+        await pc.setRemoteDescription(client_offer)
+        answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+        return {"sdp": pc.localDescription.sdp, "type": pc.localDescription.type}
+    except BaseException as exc:
+        peer_connections.discard(pc)
+        await pc.close()
+        if isinstance(exc, ValueError):
+            raise HTTPException(status_code=400, detail="Invalid WebRTC offer.") from exc
+        raise
 
 
 @app.get("/api/vahan_lookup")
@@ -616,22 +624,22 @@ async def api_upload_video(file: UploadFile = File(...)):
             capture.release()
 
         if pipeline_grabber is not None:
-            pipeline_grabber.switch_source(file_location)
+            await asyncio.to_thread(pipeline_grabber.switch_source, file_location)
     except Exception:
         if os.path.exists(file_location):
             os.remove(file_location)
         raise
     finally:
         await file.close()
-    return JSONResponse({"status": "ok", "filename": file_name})
+    return JSONResponse({"status": "ok", "filename": file_name, "video_source": _video_source_mode()})
 
 
 @app.post("/api/switch_source")
-async def api_switch_source(source: str):
+async def api_switch_source(source: Literal["0", "sim", "synthetic_sim"]):
     if pipeline_grabber is not None:
         src = 0 if source == "0" else "synthetic_sim"
-        pipeline_grabber.switch_source(src)
-    return JSONResponse({"status": "ok", "source": source})
+        await asyncio.to_thread(pipeline_grabber.switch_source, src)
+    return JSONResponse({"status": "ok", "source": source, "video_source": _video_source_mode()})
 
 
 @app.get("/api/view_snapshot")
@@ -708,28 +716,35 @@ async def api_blockchain_ledger():
     return JSONResponse(await asyncio.to_thread(read_ledger))
 
 
+class HazardReport(BaseModel):
+    report_type: str = "HAZARD"
+    location: str = "Highway Corridor"
+    description: str = "Citizen Observation"
+    plate_number: str | None = None
+    contact_phone: str | None = None
+
+
 @app.post("/api/citizen/report_hazard")
-async def api_citizen_report(request: Request):
-    data = await request.json()
+async def api_citizen_report(data: HazardReport):
     rep = await asyncio.to_thread(
         citizen_portal.create_report,
-        r_type=data.get("report_type", "HAZARD"),
-        location=data.get("location", "Highway Corridor"),
-        desc=data.get("description", "Citizen Observation"),
-        plate=data.get("plate_number"),
-        phone=data.get("contact_phone")
+        r_type=data.report_type,
+        location=data.location,
+        desc=data.description,
+        plate=data.plate_number,
+        phone=data.contact_phone,
     )
     return JSONResponse({"status": "recorded", "report": rep})
 
 
+class SosAlert(BaseModel):
+    location: str = "Live Geo GPS"
+    details: str = "Citizen SOS Triggered"
+
+
 @app.post("/api/citizen/sos_alert")
-async def api_citizen_sos(request: Request):
-    data = await request.json()
-    sos_res = await asyncio.to_thread(
-        citizen_portal.trigger_sos,
-        location=data.get("location", "Live Geo GPS"),
-        details=data.get("details", "Citizen SOS Triggered")
-    )
+async def api_citizen_sos(data: SosAlert):
+    sos_res = await asyncio.to_thread(citizen_portal.trigger_sos, **data.model_dump())
     return JSONResponse(sos_res)
 
 
@@ -751,7 +766,7 @@ async def api_hsrp_check(plate: str):
 async def api_vehicle_validate(request: Request):
     try:
         data = await request.json()
-    except json.JSONDecodeError as error:
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
         raise HTTPException(status_code=400, detail="Request body must be valid JSON.") from error
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Request body must be a JSON object.")
@@ -771,12 +786,14 @@ async def api_vehicle_validate(request: Request):
     })
 
 
+class CorridorRequest(BaseModel):
+    emergency_type: str = "AMBULANCE"
+    vehicle_id: str | None = None
+
+
 @app.post("/api/green_corridor/trigger")
-async def api_trigger_green_corridor(request: Request):
-    data = await request.json()
-    e_type = data.get("emergency_type", "AMBULANCE")
-    v_id = data.get("vehicle_id")
-    res = evpp_engine.trigger_green_corridor(emergency_type=e_type, vehicle_id=v_id)
+async def api_trigger_green_corridor(data: CorridorRequest):
+    res = evpp_engine.trigger_green_corridor(**data.model_dump())
     return JSONResponse(res)
 
 
@@ -827,22 +844,21 @@ async def api_violation_explanation(
     )
 
 
+class DuplicateCheck(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+    plate: str = Field(min_length=1)
+    violation_type: str = Field(min_length=1)
+    challan_no: str = ""
+    window_minutes: int = Field(default=10, gt=0)
+
+
 @app.post("/api/violations/duplicate_check")
-async def api_duplicate_violation(request: Request):
-    data = await request.json()
-    return JSONResponse(
-        advanced_features.is_duplicate(
-            plate=str(data.get("plate", "")),
-            violation_type=str(data.get("violation_type", "")),
-            challan_no=str(data.get("challan_no", "")),
-            window_minutes=int(data.get("window_minutes", 10)),
-        )
-    )
+def api_duplicate_violation(data: DuplicateCheck):
+    return JSONResponse(advanced_features.is_duplicate(**data.model_dump()))
 
 
 @app.post("/api/challans/offline_queue")
-async def api_queue_offline_challan(request: Request):
-    data = await request.json()
+def api_queue_offline_challan(data: dict[str, Any]):
     return JSONResponse(advanced_features.enqueue_offline_challan(data))
 
 
@@ -856,17 +872,17 @@ async def api_sync_offline_challans():
     return JSONResponse(advanced_features.sync_offline_queue())
 
 
+class Appeal(BaseModel):
+    model_config = {"str_strip_whitespace": True}
+    challan_no: str = Field(min_length=1)
+    plate: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+    evidence_path: str | None = None
+
+
 @app.post("/api/appeals")
-async def api_submit_appeal(request: Request):
-    data = await request.json()
-    return JSONResponse(
-        advanced_features.submit_appeal(
-            challan_no=str(data.get("challan_no", "")).strip(),
-            plate=str(data.get("plate", "")).strip(),
-            reason=str(data.get("reason", "")).strip(),
-            evidence_path=data.get("evidence_path"),
-        )
-    )
+def api_submit_appeal(data: Appeal):
+    return JSONResponse(advanced_features.submit_appeal(**data.model_dump()))
 
 
 @app.post("/api/appeals/upload_evidence")
@@ -910,15 +926,15 @@ async def api_list_appeals():
     return JSONResponse({"appeals": advanced_features.list_appeals()})
 
 
+class AppealReview(BaseModel):
+    status: str
+    note: str = ""
+
+
 @app.post("/api/appeals/{appeal_id}/review")
-async def api_review_appeal(appeal_id: str, request: Request):
-    data = await request.json()
+def api_review_appeal(appeal_id: str, data: AppealReview):
     try:
-        result = advanced_features.review_appeal(
-            appeal_id,
-            str(data.get("status", "")),
-            str(data.get("note", "")),
-        )
+        result = advanced_features.review_appeal(appeal_id, data.status, data.note)
     except (ValueError, KeyError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return JSONResponse(result)
