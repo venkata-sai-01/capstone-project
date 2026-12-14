@@ -43,6 +43,11 @@ def register(app, engine, quality):
                     all_objects=current.all_objects,
                     lighting=quality.model_quality_summary()["lighting"])
 
+    @app.post("/api/operations/cameras")
+    def camera_samples():
+        """Request operator-only camera samples and renew the short monitoring session."""
+        return live().camera_wall.snapshot()
+
     @app.post("/api/operations/objects")
     def objects(enabled: bool):
         current = live()

@@ -1,5 +1,45 @@
 # Traffic safety system
 
+## Junction cameras and plate recognition
+
+For a fresh checkout, install the project dependencies and four additional model files, then start the local dashboard.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe scripts/install_road_models.py
+.\.venv\Scripts\python.exe -m src.main --source synthetic_sim
+```
+
+Open [the dashboard](http://127.0.0.1:8080), connect with the operator token, upload an authorized traffic video and expand **Junction cameras & plate recognition**. If you have no tokens yet, run `scripts/configure_api_access.py` with the same Python interpreter before starting the server. Simulated vehicles are excluded from this panel. The primary stream, simulated plate records and citation workflow remain separate.
+
+For more feeds, add a single line to your local `.env` and restart. Use distinct names and sources. Replace the example addresses with cameras or files you control. Use forward slashes in Windows paths.
+
+```dotenv
+ROAD_CAMERAS=[{"name":"North gate","source":1,"driver_side":"left"},{"name":"East junction","source":"rtsp://camera.local/live"},{"name":"Test clip","source":"uploads/videos/test.mp4"}]
+```
+
+Up to seven extra sources can be configured beside the primary feed. Each has an independent reader. One CPU worker analyzes the newest frames in turn. The panel refreshes every two seconds and shows the sample age. Actual inference speed depends on hardware and scene complexity. The extra readers pause after 12 seconds without polling. Avoid opening the same physical camera twice. Never commit stream credentials.
+
+* **Plate OCR** reads up to ten plate crops per frame. Only a recognized Indian state and supported registration format with mean character score of at least 0.80 display as text. BH series, unusual layouts, blur and small plates can produce missing or incorrect readings.
+* **Helmet and triple riding** use detected people overlapping a motorcycle. Three associated people trigger a review flag. A missing helmet requires an explicit no-helmet detection around a rider's head. Crowds, occlusion and nearby pedestrians can affect associations.
+* **Phone alerts** require a phone near a rider or a driver candidate. For front-facing views select the driver's side of the image in Calibration or set `driver_side` to `left` or `right` for another feed. The default `off` disables car driver attribution. A visible phone alone cannot establish who used it.
+
+Scores are model outputs. Review the image before acting. These samples do not issue fines or perform identity lookups. Additional camera previews stay in memory. The existing primary video upload and evidence storage still apply.
+
+The installer checks SHA-256 hashes for [YOLO26n](https://github.com/ultralytics/assets/releases/tag/v8.4.0), [helmet detection](https://huggingface.co/Smolry/Helmet-classifer), [plate detection](https://huggingface.co/morsetechlab/yolov11-license-plate-detection) and [Fast Plate OCR](https://github.com/ankandrew/fast-plate-ocr). Check upstream licenses before redistribution. Set `$env:TEST_ROAD_MODELS="1"` to include the two-video OCR test when running pytest.
+
+## Single-server cloud deployment
+
+Use a Linux host with Docker Compose, persistent storage and private network access to the configured cameras. Point a DNS name at the host, allow TCP ports 80 and 443 for Caddy, and set `TRAFFIC_DOMAIN` to the hostname without a scheme. Set distinct random ASCII viewer and operator tokens of at least 32 characters in the host's private environment. Set `ROAD_CAMERAS` to a JSON array of reachable RTSP feeds. Keep the server in sandbox mode.
+
+```sh
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+```
+
+Open `https://YOUR_DOMAIN/` for the dashboard or `https://YOUR_DOMAIN/explorer` for the API explorer. Caddy routes the dashboard, API and telemetry over HTTPS. The sampled camera panel works over HTTP through that proxy. The separate WebRTC live stream may require additional network traversal configuration. Data, uploads, evidence and certificates use named volumes. Back up those volumes and limit access to authorized operators. This setup uses one server and one application process.
+
 ## Operator controls
 
 Start the app with the IDD checkpoint and a local video as shown below. Connect with an operator token. The video and training outputs are local files excluded from Git. For a camera use `--source 0`.

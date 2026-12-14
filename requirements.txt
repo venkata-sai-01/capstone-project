@@ -3,6 +3,7 @@ aiortc>=1.9
 av>=12
 fastapi>=0.115
 numpy>=1.26
+onnxruntime>=1.20
 opencv-python>=4.10
 pg8000>=1.31
 pydantic>=2

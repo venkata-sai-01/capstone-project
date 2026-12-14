@@ -10,6 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .operations import Operations
+from .camera_wall import CameraWall, Packet
 from .road_measurements import DriverBeltClassifier, Passage
 from typing import Any, Deque, Dict, List, Optional, Set, Tuple
 
@@ -66,6 +67,8 @@ class APPoliceRadarSafetyEngine:
         self.grabber = grabber
         self.device = "cpu"
         self.operations = Operations()
+        self.review_packet = None
+        self.camera_wall = CameraWall(self)
         if Path(model_path).suffix.lower() == ".pt" and os.getenv("TRAFFIC_DEVICE", "auto") != "cpu":
             try:
                 import torch
@@ -435,6 +438,7 @@ class APPoliceRadarSafetyEngine:
                 driver_side = self.driver_side if self.settings_source == version else "off"
 
             self.frame_limit = speed_limit
+            self.review_packet = Packet(raw_bgr, time.monotonic(), version, driver_side) if has_source else None
             self.operations.observe(raw_bgr, current_time, version, has_source, self.grabber.src,
                                     getattr(self.grabber, "duration", None), self.telemetry["fps"])
             settings = (version, self.model.full_frame_only, l1_y, l2_y, distance_m, calibrated, direction, driver_side, divider_x)
@@ -786,6 +790,8 @@ class APPoliceRadarSafetyEngine:
 
     def stop(self):
         self.running = False
+        self.camera_wall.close()
+        self.review_packet = None
         if self.thread is not None and self.thread.is_alive():
             self.thread.join(timeout=1.0)
             self.thread = None

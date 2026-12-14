@@ -479,3 +479,8 @@
         .header { gap: 1rem; }
         .header-badges { max-width: 34rem; }
         #dashboardAccessStatus { flex-basis: 100%; }
+        #wallGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 1rem; }
+        #wallGrid article { min-width: 0; padding: .8rem; border: 1px solid var(--accent-cyan); border-radius: .65rem; overflow-wrap: anywhere; }
+        #wallGrid img { width: 100%; border-radius: .45rem; }
+        #cameraWall p { margin: .5rem 0; font-size: .88rem; line-height: 1.5; }
+        #wallStatus { color: var(--accent-cyan); }

@@ -41,6 +41,14 @@
                 </div>
             </section>  
 
+            <details class="panel-card system-details" id="cameraWall">
+                <summary>Junction cameras &amp; plate recognition</summary>
+                <p>Sampled frames for operator review. Check plate text, helmet status, rider counts and phones against the image. No automatic fines.</p>
+                <p>For driver phone checks, set the driver position in Calibration. Configure additional cameras in ROAD_CAMERAS.</p>
+                <p id="wallStatus" role="status"></p>
+                <div id="wallGrid"></div>
+            </details>
+
             <section id="ops" class="panel-card">
                 <div class="oprow">
                     <strong data-i="Operations">Operations</strong>
@@ -65,6 +73,7 @@
 
             <nav class="dashboard-nav" aria-label="Dashboard sections">
                 <a href="#live-view">Live view</a>
+                <a href="#cameraWall">Junction cameras</a>
                 <a href="#pilot-results">Pilot results</a>
                 <a href="#source-controls">Video source</a>
                 <a href="#citizen-reports">Citizen demo</a>
@@ -290,5 +299,6 @@
 
     <script src="/static/dashboard.js" defer></script>
     <script src="/static/operations.js" defer></script>
+    <script src="/static/cameras.js" defer></script>
 </body>  
 </html>  
