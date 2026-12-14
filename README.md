@@ -28,18 +28,6 @@ Scores are model outputs. Review the image before acting. These samples do not i
 
 The installer checks SHA-256 hashes for [YOLO26n](https://github.com/ultralytics/assets/releases/tag/v8.4.0), [helmet detection](https://huggingface.co/Smolry/Helmet-classifer), [plate detection](https://huggingface.co/morsetechlab/yolov11-license-plate-detection) and [Fast Plate OCR](https://github.com/ankandrew/fast-plate-ocr). Check upstream licenses before redistribution. Set `$env:TEST_ROAD_MODELS="1"` to include the two-video OCR test when running pytest.
 
-## Single-server cloud deployment
-
-Use a Linux host with Docker Compose, persistent storage and private network access to the configured cameras. Point a DNS name at the host, allow TCP ports 80 and 443 for Caddy, and set `TRAFFIC_DOMAIN` to the hostname without a scheme. Set distinct random ASCII viewer and operator tokens of at least 32 characters in the host's private environment. Set `ROAD_CAMERAS` to a JSON array of reachable RTSP feeds. Keep the server in sandbox mode.
-
-```sh
-docker compose config --quiet
-docker compose up --build -d
-docker compose ps
-```
-
-Open `https://YOUR_DOMAIN/` for the dashboard or `https://YOUR_DOMAIN/explorer` for the API explorer. Caddy routes the dashboard, API and telemetry over HTTPS. The sampled camera panel works over HTTP through that proxy. The separate WebRTC live stream may require additional network traversal configuration. Data, uploads, evidence and certificates use named volumes. Back up those volumes and limit access to authorized operators. This setup uses one server and one application process.
-
 ## Operator controls
 
 Start the app with the IDD checkpoint and a local video as shown below. Connect with an operator token. The video and training outputs are local files excluded from Git. For a camera use `--source 0`.
