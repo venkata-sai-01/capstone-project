@@ -379,7 +379,7 @@ def render_advanced_features() -> None:
             confidence,
         )
         st.subheader("Violation explanation")
-        st.write(explanation)
+        st.json(explanation)
 
     with tab_appeals:
         st.subheader("Submit appeal")
@@ -409,7 +409,7 @@ def render_advanced_features() -> None:
 
     with tab_queue:
         st.subheader("Offline challan queue")
-        st.write(advanced_features.list_offline_queue())
+        st.json(advanced_features.list_offline_queue())
         if st.button("Queue demo challan", disabled=not operator) and operator:
             st.success(str(advanced_features.enqueue_offline_challan({
                 "challan_no": "DEMO-OFFLINE",
@@ -471,10 +471,11 @@ def render_advanced_features() -> None:
         st.caption(
             "Evidence snapshots are returned with detected faces blurred and each access is logged."
         )
-        st.dataframe(
+        show_records(
+            ["evidence_file", "role", "action", "accessed_at"],
             advanced_features.evidence_accesses(),
-            hide_index=True,
-            width="stretch",
+            "No evidence accesses recorded.",
+            "Evidence access history",
         )
 
 

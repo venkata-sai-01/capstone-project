@@ -113,3 +113,47 @@ def test_failed_citizen_write_does_not_publish_report():
     with pytest.raises(RuntimeError):
         portal.create_report("HAZARD", "demo", "test")
     assert not portal.reports
+
+
+@pytest.mark.parametrize("width, filename, mime", [
+    (8, "photo.jpg", "image/jpeg"),
+    (8193, "photo.png", "image/png"),
+])
+def test_reject_mislabeled_or_oversized_png(client, tmp_path, monkeypatch, width, filename, mime):
+    import io
+    from PIL import Image
+
+    monkeypatch.setattr(main, "CITIZEN_UPLOAD_DIR", str(tmp_path))
+    data = io.BytesIO()
+    Image.new("RGB", (width, 1)).save(data, format="PNG")
+    response = client.post("/api/appeals/upload_evidence", files={"file": (filename, data.getvalue(), mime)})
+    assert response.status_code == 415
+    assert not list(tmp_path.iterdir())
+
+
+def test_upload_collision_preserves_existing_file(tmp_path):
+    existing = tmp_path / "existing.mp4"
+    existing.write_bytes(b"original")
+    with pytest.raises(FileExistsError):
+        with main._stored_upload(Mock(), str(existing), 1024, "Video"):
+            pytest.fail("Existing file should prevent upload")
+    assert existing.read_bytes() == b"original"
+
+
+
+def test_invalid_signal_override_keeps_adaptive_mode(client):
+    with patch.object(main, "smart_signal") as signal:
+        assert client.post("/api/traffic_signal/override?phase=blue").status_code == 422
+        signal.set_mode.assert_not_called()
+        assert client.post("/api/traffic_signal/override?phase=red").json()["phase"] == "RED"
+        signal.set_mode.assert_called_once_with(adaptive=False, manual_phase="RED")
+
+
+def test_phase_change_resets_elapsed_time():
+    from src.services.integrations import SmartAdaptiveTrafficLightEngine
+
+    signal = SmartAdaptiveTrafficLightEngine()
+    signal.last_switch -= signal.green_duration + 1
+    state = signal.update_cycle(0, 0, 0)
+    assert state["phase"] == "YELLOW"
+    assert state["seconds_in_phase"] == 0

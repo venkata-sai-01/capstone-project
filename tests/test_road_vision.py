@@ -105,6 +105,33 @@ def test_camera_configuration(monkeypatch):
         assert "secret" not in str(exc.value)
 
 
+def test_camera_refreshes_sample_after_model_load(monkeypatch):
+    monkeypatch.setenv("ROAD_CAMERAS", "[]")
+    frame = np.zeros((90, 160, 3), np.uint8)
+    engine = SimpleNamespace(
+        grabber=SimpleNamespace(has_source=True, source_version=1),
+        review_packet=Packet(frame, time.monotonic(), 1, "off"),
+    )
+    wall = CameraWall(engine)
+    fresh = frame.copy()
+    model = Mock()
+
+    def load():
+        engine.grabber.source_version = 2
+        engine.review_packet = Packet(fresh, time.monotonic(), 2, "left")
+        return model
+
+    model.scan.return_value = []
+    wall.until = time.monotonic() + 5
+    with patch("src.services.camera_wall.RoadVision", side_effect=load), patch.object(
+        wall.stop, "wait", side_effect=[False, True]
+    ):
+        wall._analyze()
+    assert model.scan.call_args.args[0] is fresh
+    assert model.scan.call_args.args[1] == "left"
+    assert wall.results["Primary"][0] == 2
+
+
 def test_primary_switch_hides_previous_plate(monkeypatch):
     monkeypatch.setenv("ROAD_CAMERAS", "[]")
     frame = np.zeros((90, 160, 3), np.uint8)
@@ -148,6 +175,12 @@ def test_two_real_model_feeds(monkeypatch, tmp_path):
         out.release()
         configs.append({"name": plate, "source": path})
     monkeypatch.setenv("ROAD_CAMERAS", json.dumps(configs))
+    # Keep cold model loading outside the timed two-feed playback check.
+    from src.services.road_vision import RoadVision
+
+    model = RoadVision()
+    model.scan(np.zeros_like(frame))
+    monkeypatch.setattr("src.services.camera_wall.RoadVision", lambda: model)
     wall = CameraWall(
         SimpleNamespace(review_packet=None, grabber=SimpleNamespace(has_source=False))
     )
@@ -158,6 +191,7 @@ def test_two_real_model_feeds(monkeypatch, tmp_path):
                 break
             time.sleep(1)
         assert len(rows) == 2
+        assert all(row.get("findings") for row in rows), [row["status"] for row in rows]
         assert all(row["findings"][0]["label"] == row["name"] for row in rows)
     finally:
         wall.close()

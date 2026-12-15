@@ -560,59 +560,66 @@ let pc = null;
             }  
         }  
 
-        async function setSignalOverride(phase) {  
-            await fetch('/api/traffic_signal/override?phase=' + encodeURIComponent(phase), { method: 'POST' });  
-        }  
+        async function postDashboardAction(path, payload) {
+            try {
+                const options = { method: 'POST' };
+                if (payload !== undefined) {
+                    options.headers = { 'Content-Type': 'application/json' };
+                    options.body = JSON.stringify(payload);
+                }
+                const response = await fetch(path, options);
+                const result = await response.json();
+                if (!response.ok) {
+                    throw new Error(typeof result.detail === 'string' ? result.detail : 'Request failed (HTTP ' + response.status + ').');
+                }
+                return result;
+            } catch (error) {
+                alert('Could not confirm the action. ' + error.message);
+                return null;
+            }
+        }
 
-        async function toggleAdaptiveSignal() {  
-            await fetch('/api/traffic_signal/adaptive_toggle', { method: 'POST' });  
-        }  
+        async function setSignalOverride(phase) {
+            await postDashboardAction('/api/traffic_signal/override?phase=' + encodeURIComponent(phase));
+        }
 
-        async function triggerGreenCorridor() {  
-            const resp = await fetch('/api/green_corridor/trigger', {  
-                method: 'POST',  
-                headers: { 'Content-Type': 'application/json' },  
-                body: JSON.stringify({ emergency_type: "AMBULANCE", vehicle_id: "AP-108-EMERGENCY" })  
-            });  
-            const res = await resp.json();  
-            alert("🚨 " + res.status + " | Emergency Preemption Active for 30s");  
-        }  
+        async function toggleAdaptiveSignal() {
+            await postDashboardAction('/api/traffic_signal/adaptive_toggle');
+        }
 
-        async function cancelGreenCorridor() {  
-            await fetch('/api/green_corridor/cancel', { method: 'POST' });  
-            alert("Green Corridor cancelled. System restored to normal adaptive cycle.");  
-        }  
+        async function triggerGreenCorridor() {
+            const res = await postDashboardAction('/api/green_corridor/trigger', { emergency_type: "AMBULANCE", vehicle_id: "AP-108-EMERGENCY" });
+            if (!res) return;
+            alert("🚨 " + res.status + " | Emergency Preemption Active for " + res.corridor_timeout_sec + "s");
+        }
 
-        async function submitCitizenReport() {  
-            const loc = document.getElementById('citizenLocationInput').value.trim();  
-            const desc = document.getElementById('citizenDescInput').value.trim();  
-            if (!loc || !desc) {  
-                alert("Please provide both location and description.");  
-                return;  
-            }  
-            const resp = await fetch('/api/citizen/report_hazard', {  
-                method: 'POST',  
-                headers: { 'Content-Type': 'application/json' },  
-                body: JSON.stringify({ location: loc, description: desc, report_type: "CITIZEN_HAZARD" })  
-            });  
-            const res = await resp.json();  
-            alert("Citizen report submitted successfully! Tracking ID: " + res.report.report_id);  
-            document.getElementById('citizenLocationInput').value = '';  
-            document.getElementById('citizenDescInput').value = '';  
-        }  
+        async function cancelGreenCorridor() {
+            if (!await postDashboardAction('/api/green_corridor/cancel')) return;
+            alert("Green Corridor cancelled. System restored to normal adaptive cycle.");
+        }
 
-        async function triggerEmergencySOS() {  
-            const loc = document.getElementById('citizenLocationInput').value.trim() || "Active Surveillance Zone (Live GPS)";  
+        async function submitCitizenReport() {
+            const loc = document.getElementById('citizenLocationInput').value.trim();
+            const desc = document.getElementById('citizenDescInput').value.trim();
+            if (!loc || !desc) {
+                alert("Please provide both location and description.");
+                return;
+            }
+            const res = await postDashboardAction('/api/citizen/report_hazard', { location: loc, description: desc, report_type: "CITIZEN_HAZARD" });
+            if (!res) return;
+            alert("Citizen report submitted successfully! Tracking ID: " + res.report.report_id);
+            document.getElementById('citizenLocationInput').value = '';
+            document.getElementById('citizenDescInput').value = '';
+        }
+
+        async function triggerEmergencySOS() {
+            const loc = document.getElementById('citizenLocationInput').value.trim() || "Active Surveillance Zone (Live GPS)";
             if (confirm("Create a local SOS demo record? No emergency service will be contacted.")) {
-                const resp = await fetch('/api/citizen/sos_alert', {  
-                    method: 'POST',  
-                    headers: { 'Content-Type': 'application/json' },  
-                    body: JSON.stringify({ location: loc, details: "Citizen Emergency Request from Dashboard" })  
-                });  
-                const res = await resp.json();  
+                const res = await postDashboardAction('/api/citizen/sos_alert', { location: loc, details: "Citizen Emergency Request from Dashboard" });
+                if (!res) return;
                 alert("Local SOS record created. No external service was contacted. Reference ID: " + res.event.report_id);
-            }  
-        }  
+            }
+        }
 
         async function exportCSV() {
             try {

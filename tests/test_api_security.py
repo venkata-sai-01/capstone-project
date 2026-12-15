@@ -10,8 +10,6 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from src.main import (
-    CITIZEN_UPLOAD_DIR,
-    VIDEO_UPLOAD_DIR,
     _video_source_mode,
     app,
     dashboard_app,
@@ -203,24 +201,29 @@ class ProtectedApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 415)
 
-        with patch("src.main.MAX_VIDEO_UPLOAD_BYTES", 3):
+        with tempfile.TemporaryDirectory() as upload_dir, patch(
+            "src.main.VIDEO_UPLOAD_DIR", upload_dir
+        ), patch("src.main.MAX_VIDEO_UPLOAD_BYTES", 3):
             response = self.client.post(
                 "/api/upload_video",
                 headers=headers,
                 files={"file": ("clip.mp4", b"four", "video/mp4")},
             )
-        self.assertEqual(response.status_code, 413)
+            self.assertEqual(response.status_code, 413)
+            self.assertEqual(os.listdir(upload_dir), [])
 
     def test_upload_rejects_undecodable_content_and_cleans_temporary_file(self) -> None:
         headers = {"Authorization": f"Bearer {OPERATOR_TOKEN}"}
-        before = set(os.listdir(VIDEO_UPLOAD_DIR))
-        response = self.client.post(
-            "/api/upload_video",
-            headers=headers,
-            files={"file": ("clip.mp4", b"not a video", "video/mp4")},
-        )
-        self.assertEqual(response.status_code, 415)
-        self.assertEqual(set(os.listdir(VIDEO_UPLOAD_DIR)), before)
+        with tempfile.TemporaryDirectory() as upload_dir, patch(
+            "src.main.VIDEO_UPLOAD_DIR", upload_dir
+        ):
+            response = self.client.post(
+                "/api/upload_video",
+                headers=headers,
+                files={"file": ("clip.mp4", b"not a video", "video/mp4")},
+            )
+            self.assertEqual(response.status_code, 415)
+            self.assertEqual(os.listdir(upload_dir), [])
 
     def test_appeal_upload_rejects_mismatched_and_invalid_image_content(self) -> None:
         headers = {"Authorization": f"Bearer {OPERATOR_TOKEN}"}

@@ -6,6 +6,7 @@ numpy>=1.26
 onnxruntime>=1.20
 opencv-python>=4.10
 pg8000>=1.31
+Pillow>=10.0
 pydantic>=2
 reportlab>=4.4,<5
 python-multipart>=0.0.9

@@ -221,11 +221,16 @@ class CameraWall:
                     previous = self.results.get(name)
                 if packet is None or time.monotonic() - packet.taken > 15:
                     continue
-                if previous and packet.taken <= previous[1] + 0.75:
+                if previous and previous[0] == packet.version and packet.taken <= previous[1] + 0.75:
                     continue
                 try:
                     if model is None:
                         model = RoadVision()
+                        # Loading weights can outlast the source or the sample.
+                        with self.lock:
+                            packet = self._latest(name)
+                        if self.stop.is_set() or packet is None or time.monotonic() - packet.taken > 15:
+                            continue
                     result = preview(
                         packet.frame, model.scan(packet.frame, packet.side)
                     )

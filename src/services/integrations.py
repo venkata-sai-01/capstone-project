@@ -546,7 +546,6 @@ class SmartAdaptiveTrafficLightEngine:
         with self.lock:
             now = time.time()
             elapsed = now - self.last_switch
-            self.time_in_phase = round(elapsed, 1)
             self.queue_density = active_vehicles
 
             if self.adaptive_mode:
@@ -572,6 +571,7 @@ class SmartAdaptiveTrafficLightEngine:
                         self.current_phase = "GREEN"
                         self.last_switch = now
 
+            self.time_in_phase = round(now - self.last_switch, 1)
             return {
                 "phase": self.current_phase,
                 "seconds_in_phase": self.time_in_phase,
@@ -585,6 +585,7 @@ class SmartAdaptiveTrafficLightEngine:
             self.adaptive_mode = adaptive
             if manual_phase in ["GREEN", "YELLOW", "RED"]:
                 self.current_phase = manual_phase
+                self.time_in_phase = 0.0
                 self.last_switch = time.time()
 
 

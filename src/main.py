@@ -15,7 +15,7 @@ import time
 import uuid
 import math
 from collections import deque
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextlib import closing
 from datetime import datetime
 from fractions import Fraction
@@ -26,12 +26,13 @@ import aiohttp
 import cv2
 import numpy as np
 import pg8000.dbapi
+from PIL import Image
 from pydantic import BaseModel, Field, ValidationError
 import uvicorn
 from aiortc import MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
 from aiortc.contrib.media import MediaRelay
 from av import VideoFrame
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -578,8 +579,28 @@ async def api_vahan_lookup(query: str):
     return JSONResponse({"status": "found" if records else "not_found", "results": records})
 
 
+@contextmanager
+def _stored_upload(file: UploadFile, path: str, limit: int, label: str):
+    # Only remove files created by this request, including on validation failure.
+    destination = open(path, "xb")
+    try:
+        with destination:
+            total = 0
+            while chunk := file.file.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise HTTPException(413, f"{label} uploads are limited to {limit // (1024 * 1024)} MB.")
+                destination.write(chunk)
+            if not total:
+                raise HTTPException(400, f"The uploaded {label.lower()} is empty.")
+        yield
+    except Exception:
+        os.remove(path)
+        raise
+
+
 @app.post("/api/upload_video")
-async def api_upload_video(file: UploadFile = File(...)):
+def api_upload_video(file: UploadFile):
     extension = os.path.splitext(file.filename or "")[1].lower()
     content_type = (file.content_type or "").lower()
     if extension not in ALLOWED_VIDEO_EXTENSIONS:
@@ -589,20 +610,7 @@ async def api_upload_video(file: UploadFile = File(...)):
 
     file_name = f"{uuid.uuid4().hex}{extension}"
     file_location = os.path.join(VIDEO_UPLOAD_DIR, file_name)
-    total_bytes = 0
-    try:
-        with open(file_location, "xb") as destination:
-            while chunk := await file.read(1024 * 1024):
-                total_bytes += len(chunk)
-                if total_bytes > MAX_VIDEO_UPLOAD_BYTES:
-                    raise HTTPException(
-                        status_code=413,
-                        detail=f"Video uploads are limited to {MAX_VIDEO_UPLOAD_BYTES // (1024 * 1024)} MB.",
-                    )
-                destination.write(chunk)
-        if total_bytes == 0:
-            raise HTTPException(status_code=400, detail="The uploaded video is empty.")
-
+    with _stored_upload(file, file_location, MAX_VIDEO_UPLOAD_BYTES, "Video"):
         capture = cv2.VideoCapture(file_location)
         try:
             width = capture.get(cv2.CAP_PROP_FRAME_WIDTH)
@@ -624,13 +632,7 @@ async def api_upload_video(file: UploadFile = File(...)):
             capture.release()
 
         if pipeline_grabber is not None:
-            await asyncio.to_thread(pipeline_grabber.switch_source, file_location)
-    except Exception:
-        if os.path.exists(file_location):
-            os.remove(file_location)
-        raise
-    finally:
-        await file.close()
+            pipeline_grabber.switch_source(file_location)
     return JSONResponse({"status": "ok", "filename": file_name, "video_source": _video_source_mode()})
 
 
@@ -696,8 +698,11 @@ async def export_violations():
 
 @app.post("/api/traffic_signal/override")
 async def api_signal_override(phase: str):
-    smart_signal.set_mode(adaptive=False, manual_phase=phase.upper())
-    return JSONResponse({"status": "ok", "phase": phase.upper(), "mode": "MANUAL"})
+    phase = phase.strip().upper()
+    if phase not in {"RED", "YELLOW", "GREEN"}:
+        raise HTTPException(422, "Phase must be RED, YELLOW or GREEN.")
+    smart_signal.set_mode(adaptive=False, manual_phase=phase)
+    return JSONResponse({"status": "ok", "phase": phase, "mode": "MANUAL"})
 
 
 @app.post("/api/traffic_signal/adaptive_toggle")
@@ -886,7 +891,7 @@ def api_submit_appeal(data: Appeal):
 
 
 @app.post("/api/appeals/upload_evidence")
-async def api_upload_appeal_evidence(file: UploadFile = File(...)):
+def api_upload_appeal_evidence(file: UploadFile):
     if not file.filename:
         raise HTTPException(status_code=400, detail="A filename is required.")
     extension = os.path.splitext(file.filename)[1].lower()
@@ -896,28 +901,15 @@ async def api_upload_appeal_evidence(file: UploadFile = File(...)):
         raise HTTPException(status_code=415, detail="The evidence content type must match its image format.")
     file_name = f"{uuid.uuid4().hex}{extension}"
     file_location = os.path.join(CITIZEN_UPLOAD_DIR, file_name)
-    total = 0
-    try:
-        with open(file_location, "xb") as destination:
-            while chunk := await file.read(1024 * 1024):
-                total += len(chunk)
-                if total > MAX_APPEAL_EVIDENCE_BYTES:
-                    raise HTTPException(status_code=413, detail="Appeal evidence is limited to 20 MB.")
-                destination.write(chunk)
-        if total == 0:
-            raise HTTPException(status_code=400, detail="The uploaded evidence is empty.")
-        image = cv2.imread(file_location, cv2.IMREAD_UNCHANGED)
-        if image is None:
-            raise HTTPException(status_code=415, detail="The uploaded evidence is not a valid JPG or PNG image.")
-        height, width = image.shape[:2]
-        if width <= 0 or height <= 0 or width > 8192 or height > 8192:
-            raise HTTPException(status_code=415, detail="Evidence image dimensions must not exceed 8192 by 8192.")
-    except Exception:
-        if os.path.exists(file_location):
-            os.remove(file_location)
-        raise
-    finally:
-        await file.close()
+    with _stored_upload(file, file_location, MAX_APPEAL_EVIDENCE_BYTES, "Evidence"):
+        expected = "PNG" if extension == ".png" else "JPEG"
+        try:
+            with Image.open(file_location, formats=[expected]) as image:
+                if max(image.size) > 8192:
+                    raise HTTPException(415, "Evidence image dimensions must not exceed 8192 by 8192.")
+                image.load()
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
+            raise HTTPException(415, f"Evidence must be a valid {expected} image.") from error
     return JSONResponse({"status": "uploaded", "evidence_path": file_location})
 
 
