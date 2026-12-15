@@ -1,5 +1,9 @@
 # Traffic safety system
 
+[![Backend coverage gate](https://img.shields.io/badge/backend%20coverage%20gate-85%25-136c64)](.github/workflows/ci.yml) [Release 0.2.0 and setup](docs/release.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+
+![Local dashboard using synthetic data](docs/dashboard.png)
+
 ## Junction cameras and plate recognition
 
 For a fresh checkout, install the project dependencies and four additional model files, then start the local dashboard.
@@ -34,7 +38,7 @@ Start the app with the IDD checkpoint and a local video as shown below. Connect 
 
 **All objects** uses the IDD detector and, when installed, the local general detector in `assets/models/yolo26n.pt` or `assets/models/yolo26s.onnx`. The combination supports 84 categories. A fresh checkout with only the included IDD model covers ten classes. Extra vehicle predictions are advisory. The dashboard lists the active classes. Fast mode skips extra crops and enhancement, which can reduce detection of small objects.
 
-**Review cases** opens pending events. Check the evidence, enter a reason and either approve or reject. Only approval can create a citation or submit it to the configured gateway. Keep the demo in sandbox mode. Replay covers up to five seconds on each side of a detection. Local operator footage and correction images are unredacted and stored under `data/operations`. Use only authorized footage.
+**Review cases** opens pending events. Check the evidence, enter a reason and either approve or reject. Approval creates a local demo citation. The demo pipeline sends generated identities only to the sandbox. Keep the demo in sandbox mode. Replay covers up to five seconds on each side of a detection. Local operator footage and correction images are unredacted and stored under `data/operations`. Use only authorized footage.
 
 **Correct detections** saves reviewed frames and YOLO annotations for later training. **Analytics & reports** includes camera counts, lighting reviews, PDF downloads and a model comparison. The current comparison uses the available IDD road checkpoint and the earlier pilot on the same 128 frames. The Streamlit dashboard permits write actions only for operators.
 
@@ -249,15 +253,7 @@ reconnecting.
 Copy the appropriate token from `.env` into the browser dashboard, API
 Explorer, or read-only Streamlit viewer. Keep `.env` private; never paste
 tokens into source control, screenshots, issue trackers, or chat. Re-run the setup script
-to rotate both tokens. These are shared role tokens, not individual accounts;
-there is no per-user identity, revocation, or audit trail.
-
-This authentication is for local demonstrations, not network deployment. The
-prototype does not provide per-user accounts, short-lived credentials,
-rate-limiting, or a production identity provider. Before exposing it beyond
-loopback, add an approved OIDC/JWT identity layer, request throttling, HTTPS,
-and deployment-specific security review; do not treat the shared tokens as
-production access control.
+to rotate both tokens. Shared tokens grant role-level access. For individual accounts, short-lived sessions and administrative audit access, follow the [account guide](docs/release.md). Keep the app on loopback. Network deployment needs HTTPS, deployment-specific access controls and review.
 
 For a local demonstration only, token prompts can be disabled with
 `--local-demo-no-auth`. The option is rejected unless `--host` is `localhost`

@@ -31,6 +31,14 @@ if str(PROJECT_DIR) not in sys.path:
 from src.config import DATABASE_URL, DASHBOARD_API_URL, SQLITE_DATABASE_DIR
 from src.auth import AuthenticationConfigurationError, OPERATOR, authenticate_token
 from src.services.advanced_features import advanced_features
+from src.services.accounts import identity
+
+
+def dashboard_role(token):
+    user = identity(token)
+    if user:
+        return OPERATOR if user[1] == "admin" else user[1]
+    return authenticate_token(token)
 
 
 def postgres_connection_options() -> dict[str, Any]:
@@ -350,7 +358,7 @@ def render_blockchain() -> None:
 
 def render_advanced_features() -> None:
     st.header("Advanced traffic intelligence")
-    operator = authenticate_token(st.session_state.get("access_token", "")) == OPERATOR
+    operator = dashboard_role(st.session_state.get("access_token", "")) == OPERATOR
     tab_voice, tab_appeals, tab_queue, tab_duplicate, tab_risk, tab_quality, tab_privacy = (
         st.tabs(
             [
@@ -489,7 +497,7 @@ def main() -> None:
         help="Generate tokens with scripts/configure_api_access.py.",
     )
     try:
-        role = authenticate_token(access_token)
+        role = dashboard_role(access_token)
     except AuthenticationConfigurationError as exc:
         st.error(f"Dashboard access is unavailable: {exc}")
         st.stop()

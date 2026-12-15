@@ -2,6 +2,21 @@
     const $ = id => document.getElementById(id);
     const dlg = $('workbench'), body = $('workBody');
     const words = {
+        'Toggle theme':['थीम बदलें','థీమ్ మార్చండి'], 'Full screen':['पूर्ण स्क्रीन','పూర్తి స్క్రీన్'],
+        'Traffic insights':['यातायात विश्लेषण','ట్రాఫిక్ విశ్లేషణ'], 'Voice commands':['आवाज़ से निर्देश','వాయిస్ ఆదేశాలు'],
+        'Notifications':['सूचनाएँ','నోటిఫికేషన్లు'], 'Sign in':['साइन इन','సైన్ ఇన్'], 'Sign out':['साइन आउट','సైన్ అవుట్'],
+        'Junction cameras & plate recognition':['जंक्शन कैमरे और नंबर प्लेट पहचान','జంక్షన్ కెమెరాలు మరియు నంబర్ ప్లేట్ గుర్తింపు'],
+        'Vehicle detection pilot results':['वाहन पहचान परीक्षण परिणाम','వాహన గుర్తింపు పరీక్ష ఫలితాలు'],
+        'System status':['सिस्टम स्थिति','సిస్టమ్ స్థితి'], 'Submit Report':['रिपोर्ट भेजें','నివేదిక పంపండి'],
+        'Search':['खोजें','వెతకండి'], 'Cancel':['रद्द करें','రద్దు'], 'Export CSV':['CSV डाउनलोड','CSV ఎగుమతి'],
+        'Force Red':['लाल करें','ఎరుపు'], 'Force Yellow':['पीला करें','పసుపు'], 'Force Green':['हरा करें','ఆకుపచ్చ'],
+        'Auto':['स्वचालित','స్వయంచాలకం'], 'Simulate green corridor':['ग्रीन कॉरिडोर डेमो','గ్రీన్ కారిడార్ డెమో'],
+        'Record local SOS demo':['स्थानीय SOS डेमो दर्ज करें','స్థానిక SOS డెమో నమోదు'],
+        'Ask about this result':['परिणाम के बारे में पूछें','ఫలితం గురించి అడగండి'],
+        'Location':['स्थान','స్థానం'], 'Local hash-linked records':['स्थानीय रिकॉर्ड','స్థానిక రికార్డులు'],
+        'API token':['API टोकन','API టోకెన్'], 'Search the local demo registry':['स्थानीय रजिस्ट्री खोजें','స్థానిక రిజిస్ట్రీలో వెతకండి'],
+        'Local Citizen Safety Demo Records':['नागरिक सुरक्षा डेमो','పౌర భద్రత డెమో'],
+        'Local Simulated Adaptive Signal':['सिग्नल डेमो','సిగ్నల్ డెమో'],
         'All objects':['सभी वस्तुएँ','అన్ని వస్తువులు'], 'Vehicles only':['केवल वाहन','వాహనాలు మాత్రమే'],
         'Fast mode':['तेज़ मोड','వేగవంతమైన మోడ్'], 'Detailed mode':['विस्तृत मोड','వివరమైన మోడ్'],
         'Operations':['संचालन','నిర్వహణ'], 'Review cases':['मामले जाँचें','కేసుల సమీక్ష'],
@@ -24,9 +39,224 @@
         'Connect':['जोड़ें','కనెక్ట్'], 'Live view':['लाइव दृश्य','ప్రత్యక్ష వీక్షణ'], 'Pilot results':['परीक्षण परिणाम','పరీక్ష ఫలితాలు'],
         'Change video source':['वीडियो स्रोत बदलें','వీడియో మూలాన్ని మార్చు']
     };
+    Object.assign(words, {
+  "Skip to dashboard controls": [
+    "डैशबोर्ड नियंत्रण पर जाएँ",
+    "డాష్‌బోర్డ్ నియంత్రణలకు వెళ్లండి"
+  ],
+  "Local prototype with simulated enforcement and signals.": [
+    "स्थानीय डेमो में चालान और सिग्नल काल्पनिक हैं।",
+    "స్థానిక డెమోలో చలాన్లు, సిగ్నళ్లు అనుకరణలు."
+  ],
+  "Stream is off": [
+    "वीडियो बंद है",
+    "వీడియో ఆఫ్‌లో ఉంది"
+  ],
+  "Stream stopped. Start it again when ready.": [
+    "वीडियो बंद है। फिर से शुरू करें।",
+    "వీడియో ఆగింది. మళ్లీ ప్రారంభించండి."
+  ],
+  "Start the stream to see the current video source.": [
+    "वीडियो स्रोत देखने के लिए स्ट्रीम शुरू करें।",
+    "వీడియో మూలం చూడటానికి స్ట్రీమ్ ప్రారంభించండి."
+  ],
+  "Junction cameras": [
+    "चौराहे के कैमरे",
+    "జంక్షన్ కెమెరాలు"
+  ],
+  "Citizen demo": [
+    "नागरिक डेमो",
+    "పౌర డెమో"
+  ],
+  "Calibration": [
+    "अंशांकन",
+    "కాలిబ్రేషన్"
+  ],
+  "Records": [
+    "रिकॉर्ड",
+    "రికార్డులు"
+  ],
+  "AI Stack": [
+    "एआई तकनीक",
+    "ఏఐ సాంకేతికత"
+  ],
+  "Local prototype": [
+    "स्थानीय प्रोटोटाइप",
+    "స్థానిక నమూనా"
+  ],
+  "Signal Control": [
+    "सिग्नल नियंत्रण",
+    "సిగ్నల్ నియంత్రణ"
+  ],
+  "Waiting for data": [
+    "डेटा की प्रतीक्षा",
+    "డేటా కోసం వేచి ఉంది"
+  ],
+  "Local simulation only": [
+    "केवल स्थानीय डेमो",
+    "స్థానిక అనుకరణ మాత్రమే"
+  ],
+  "Records Storage": [
+    "रिकॉर्ड संग्रह",
+    "రికార్డుల నిల్వ"
+  ],
+  "Local Object Detection Demo": [
+    "वस्तु पहचान डेमो",
+    "వస్తు గుర్తింపు డెమో"
+  ],
+  "Supported categories": [
+    "उपलब्ध श्रेणियाँ",
+    "అందుబాటులో ఉన్న వర్గాలు"
+  ],
+  "Waiting for model": [
+    "मॉडल की प्रतीक्षा",
+    "మోడల్ కోసం వేచి ఉంది"
+  ],
+  "Connect to view camera health": [
+    "कैमरे की स्थिति देखने के लिए जुड़ें",
+    "కెమెరా స్థితిని చూడటానికి కనెక్ట్ అవ్వండి"
+  ],
+  "Choose a video file (MP4, AVI, MOV, or MKV)": [
+    "वीडियो चुनें (MP4, AVI, MOV, MKV)",
+    "వీడియో ఎంచుకోండి (MP4, AVI, MOV, MKV)"
+  ],
+  "Hazard or reckless-driving description": [
+    "खतरे या लापरवाह ड्राइविंग का विवरण",
+    "ప్రమాదం లేదా నిర్లక్ష్య డ్రైవింగ్ వివరాలు"
+  ],
+  "Local Demo Registry Query & HSRP Format Check": [
+    "डेमो रजिस्ट्री और HSRP जाँच",
+    "డెమో రిజిస్ట్రీ మరియు HSRP తనిఖీ"
+  ],
+  "I measured the road distance between the lines": [
+    "मैंने रेखाओं के बीच की दूरी मापी है",
+    "రేఖల మధ్య రహదారి దూరాన్ని కొలిచాను"
+  ],
+  "Permitted travel across both lines": [
+    "दोनों रेखाओं पर अनुमत दिशा",
+    "రెండు రేఖలపై అనుమతించిన దిశ"
+  ],
+  "Both directions / unknown": [
+    "दोनों दिशाएँ / अज्ञात",
+    "రెండు దిశలు / తెలియదు"
+  ],
+  "Line 1 to line 2": [
+    "रेखा 1 से 2",
+    "రేఖ 1 నుండి 2 వరకు"
+  ],
+  "Line 2 to line 1": [
+    "रेखा 2 से 1",
+    "రేఖ 2 నుండి 1 వరకు"
+  ],
+  "Left side up, right side down": [
+    "बाएँ ऊपर, दाएँ नीचे",
+    "ఎడమ పైకి, కుడి కిందకు"
+  ],
+  "Left side down, right side up": [
+    "बाएँ नीचे, दाएँ ऊपर",
+    "ఎడమ కిందకు, కుడి పైకి"
+  ],
+  "Road divider in split-direction view (x pixels)": [
+    "सड़क विभाजक (x पिक्सेल)",
+    "రోడ్డు డివైడర్ (x పిక్సెల్స్)"
+  ],
+  "Driver position in a front-facing view": [
+    "सामने से चालक की स्थिति",
+    "ముందు నుంచి డ్రైవర్ స్థానం"
+  ],
+  "Unknown / mixed views": [
+    "अज्ञात / मिश्रित दृश्य",
+    "తెలియదు / మిశ్రమ దృశ్యాలు"
+  ],
+  "Image left": [
+    "चित्र में बाएँ",
+    "చిత్రంలో ఎడమ"
+  ],
+  "Image right": [
+    "चित्र में दाएँ",
+    "చిత్రంలో కుడి"
+  ],
+  "Detection Confidence Threshold": [
+    "पहचान की न्यूनतम विश्वसनीयता",
+    "గుర్తింపు కనీస విశ్వాసం"
+  ],
+  "Speed Limit": [
+    "गति सीमा",
+    "వేగ పరిమితి"
+  ],
+  "Calibration Distance": [
+    "अंशांकन दूरी",
+    "కాలిబ్రేషన్ దూరం"
+  ],
+  "Trap Line 1 (Y)": [
+    "पहली रेखा (Y)",
+    "మొదటి రేఖ (Y)"
+  ],
+  "Trap Line 2 (Y)": [
+    "दूसरी रेखा (Y)",
+    "రెండవ రేఖ (Y)"
+  ],
+  "Daily highlights": [
+    "दैनिक सारांश",
+    "రోజువారీ సారాంశం"
+  ],
+  "Search recent cases": [
+    "हाल के मामले खोजें",
+    "ఇటీవలి కేసులను వెతకండి"
+  ],
+  "No matching cases": [
+    "कोई मिलान नहीं",
+    "సరిపోలే కేసులు లేవు"
+  ],
+  "No updates yet.": [
+    "अभी कोई सूचना नहीं।",
+    "ఇంకా సమాచారం లేదు."
+  ],
+  "Retry": [
+    "फिर प्रयास करें",
+    "మళ్లీ ప్రయత్నించండి"
+  ],
+  "Hourly density · last seven days": [
+    "प्रति घंटा घनत्व · पिछले सात दिन",
+    "గంటల వారీ సాంద్రత · గత ఏడు రోజులు"
+  ],
+  "Username": [
+    "उपयोगकर्ता नाम",
+    "వినియోగదారు పేరు"
+  ],
+  "Password": [
+    "पासवर्ड",
+    "సంకేతపదం"
+  ],
+  "Start listening": [
+    "सुनना शुरू करें",
+    "వినడం ప్రారంభించండి"
+  ],
+  "Plate, camera or status": [
+    "नंबर, कैमरा या स्थिति",
+    "ప్లేట్, కెమెరా లేదా స్థితి"
+  ],
+  "Loading…": [
+    "लोड हो रहा है…",
+    "లోడ్ అవుతోంది…"
+  ]
+});
     const t = s => words[s]?.[['hi','te'].indexOf($('language').value)] || s;
+    window.trafficText = t;
+    const originals = new WeakMap();
     function translate() {
-        document.querySelectorAll('[data-i],h1,h2,.hud-label,.panel-title,.dashboard-nav a,.stream-footer a,button').forEach(e => {
+        document.querySelectorAll('label,option,span,p,.overview-title,.hud-val,.skip-link').forEach(el => {
+            for (const node of el.childNodes) {
+                if (node.nodeType !== Node.TEXT_NODE) continue;
+                const value = node.nodeValue.trim();
+                const key = originals.get(node) || value;
+                if (words[key]) {
+                    originals.set(node,key);
+                    node.nodeValue=node.nodeValue.replace(value,t(key));
+                }
+            }
+        });
+        document.querySelectorAll('[data-i],h1,h2,summary,label,.hud-label,.panel-title,.dashboard-nav a,.stream-footer a,button').forEach(e => {
             const key = e.dataset.i || e.textContent.trim();
             if (!e.childElementCount && words[key]) {
                 e.dataset.i = key;
@@ -210,7 +440,7 @@
             update(i);
         };
         update(-1);
-        const save=row(), lighting=select(save,['day','night']);
+        const save=row(), lighting=select(save,['day','night','rain']);
         button(save,'Save review',async()=>{
             if (!confirm('Save all '+boxes.length+' vehicle annotations for training?')) return;
             await api('/corrections',{capture:data.capture,boxes,lighting:lighting.value});
@@ -227,7 +457,7 @@
             tile.className='heat'; tile.style.backgroundColor='hsl('+ (190-178*avg/Math.max(1,info.density[0][1]))+' 65% 28%)';
         }
         add('h3',t('Day / night'));
-        for(const key of ['day','night']){
+        for(const key of ['day','night','rain']){
             const g=info.lighting[key];
             const review=info.reviewed[key];
             if (review) {

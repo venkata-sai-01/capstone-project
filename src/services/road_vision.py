@@ -63,6 +63,7 @@ def rider_alerts(objects, heads, driver_side):
             candidates = [h for h in heads if person.contains(h, -0.1, 0.4, 0.1)]
             if (
                 len(candidates) == 1
+                and candidates[0].score >= 0.6
                 and candidates[0].name == "no-helmet"
                 and sum(p.contains(candidates[0], -0.1, 0.4, 0.1) for p in people) == 1
             ):
@@ -103,6 +104,12 @@ def session(path):
 
     options = ort.SessionOptions()
     options.intra_op_num_threads = 2
+    import os
+    if os.getenv("TRAFFIC_DEVICE", "auto") != "cpu" and "CUDAExecutionProvider" in ort.get_available_providers():
+        try:
+            return ort.InferenceSession(str(path), options, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+        except (RuntimeError, ValueError):
+            pass
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
 
 
@@ -147,6 +154,10 @@ def detect(net, frame, labels, threshold):
 
 
 def read_plate(net, crop):
+    gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
+    if gray.mean() < 75 or gray.std() < 26:
+        gray = cv2.createCLAHE(2.0, (4, 4)).apply(gray)
+        crop = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
     rgb = cv2.cvtColor(cv2.resize(crop, (128, 64)), cv2.COLOR_BGR2RGB)
     slots = net.run(None, {net.get_inputs()[0].name: rgb[None]})[0][0]
     text = "".join(ALPHABET[i] for i in slots.argmax(axis=1)).rstrip("_")

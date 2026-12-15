@@ -24,6 +24,20 @@
         </div>
     </header>
 
+    <nav class="tools" aria-label="Dashboard tools">
+        <button id="theme">Toggle theme</button>
+        <button id="expandVideo">Full screen</button>
+        <button id="showInsights">Traffic insights</button>
+        <button id="voice">Voice commands</button>
+        <button id="alerts">Notifications</button>
+        <button id="account">Sign in</button>
+        <button id="logout" hidden>Sign out</button>
+        <output id="resources"></output>
+    </nav>
+    <dialog id="toolsDialog" aria-labelledby="toolsTitle">
+        <header><h2 id="toolsTitle"></h2><button id="dismissTools">Close</button></header>
+        <section id="toolContent"></section>
+    </dialog>
     <main class="dashboard-layout" id="dashboardMain">  
         <section class="main-viewport" aria-label="Live traffic monitoring">  
             <section class="stream-panel" id="live-view" aria-labelledby="streamHeading">
@@ -300,5 +314,6 @@
     <script src="/static/dashboard.js" defer></script>
     <script src="/static/operations.js" defer></script>
     <script src="/static/cameras.js" defer></script>
+    <script src="/static/tools.js" defer></script>
 </body>  
 </html>  

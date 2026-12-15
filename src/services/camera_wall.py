@@ -96,6 +96,7 @@ class CameraWall:
         self.threads = []
         self.frames = {}
         self.results = {}
+        self.history = {}
         self.until = 0
         self.error = ""
         self.config_error = ""
@@ -206,12 +207,30 @@ class CameraWall:
                     self.frames.pop(config.name, None)
             self.stop.wait(2)
 
+    def _confirm(self, name, packet, result):
+        version, stamp, old = self.history.get(name, (None, 0, []))
+        if version != packet.version or not 0 < packet.taken - stamp <= 4:
+            old = []
+        current = result["findings"]
+        for item in current:
+            x, y, r, b = item["box"]
+            def nearby(other):
+                a, c, d, e = other["box"]
+                return (other["label"] == item["label"]
+                        and min(r, d) > max(x, a) and min(b, e) > max(y, c))
+
+            matches = [other for other in old if nearby(other)]
+            item["confirmed"] = (len(matches) == 1 and sum(nearby(o) for o in current) == 1
+                                 and item["label"] != "Unconfirmed plate")
+        self.history[name] = packet.version, packet.taken, current
+
     def _analyze(self):
         model = None
         while not self.stop.wait(0.2):
             if time.monotonic() > self.until:
                 with self.lock:
                     self.results.clear()
+                    self.history.clear()
                 continue
             for name in ["Primary", *(c.name for c in self.configs)]:
                 if self.stop.is_set() or time.monotonic() > self.until:
@@ -234,6 +253,7 @@ class CameraWall:
                     result = preview(
                         packet.frame, model.scan(packet.frame, packet.side)
                     )
+                    self._confirm(name, packet, result)
                     result["status"] = "Sampled"
                 except Exception:
                     LOG.exception("Camera analysis failed for %s", name)

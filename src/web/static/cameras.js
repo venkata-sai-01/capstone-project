@@ -22,7 +22,7 @@
             box.append(img);
             if (!camera.findings.length) box.append(text('p', 'No candidates in this sample'));
             for (const item of camera.findings) {
-                box.append(text('p', item.label + ' · score ' + Math.round(item.score * 100) + '%'));
+                box.append(text('p', item.label + (item.confirmed ? ' · repeated' : ' · provisional') + ' · score ' + Math.round(item.score * 100) + '%'));
             }
         }
         return box;

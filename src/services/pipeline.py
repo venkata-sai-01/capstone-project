@@ -9,6 +9,8 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+import json
+from .trends import parking
 from .operations import Operations
 from .camera_wall import CameraWall, Packet
 from .road_measurements import DriverBeltClassifier, Passage
@@ -67,6 +69,10 @@ class APPoliceRadarSafetyEngine:
         self.grabber = grabber
         self.device = "cpu"
         self.operations = Operations()
+        self.bays = json.loads(os.getenv("TRAFFIC_PARKING_BAYS", "{}"))
+        for left, top, right, bottom in self.bays.values():
+            if not (0 <= left < right <= 1280 and 0 <= top < bottom <= 720):
+                raise ValueError("Check TRAFFIC_PARKING_BAYS coordinates")
         self.review_packet = None
         self.camera_wall = CameraWall(self)
         if Path(model_path).suffix.lower() == ".pt" and os.getenv("TRAFFIC_DEVICE", "auto") != "cpu":
@@ -215,6 +221,8 @@ class APPoliceRadarSafetyEngine:
         with self.lock:
             if calibrated is not None or direction is not None or driver_side is not None:
                 self.settings_source = self.grabber.source_version
+            if calibrated is None and any(value is not None for value in (distance_m,line1_y,line2_y)):
+                self.calibrated_source = None
             if calibrated is not None:
                 self.calibrated_source = self.grabber.source_version if calibrated is True else None
             if type(divider_x) is int:
@@ -304,7 +312,7 @@ class APPoliceRadarSafetyEngine:
 
         sec_data = AP_STATUTORY_PENALTIES[violation_type]
         fine_amount = int(sec_data["fine"])
-        if violation_type in ["overspeed_lmv", "overspeed_hmv"] and (speed - limit) > 30:
+        if violation_type in ["overspeed_lmv", "overspeed_hmv"] and (speed - limit) > float(os.getenv("DEMO_EXCESS_KMH", "30")):
             fine_amount += 1000
 
 
@@ -375,7 +383,8 @@ class APPoliceRadarSafetyEngine:
             writer = csv.writer(f)
             writer.writerow(violation_row)
 
-        ap_rto_gateway.submit_challan_async(rto_payload)
+        if ap_rto_gateway.env == "SANDBOX":
+            ap_rto_gateway.submit_challan_async(rto_payload)
         event: Dict[str, Any] = {
             "timestamp": datetime.now().strftime("%H:%M:%S"),
             "challan_no": challan_no,
@@ -729,6 +738,7 @@ class APPoliceRadarSafetyEngine:
                     "line1_y": l1_y,
                     "line2_y": l2_y,
                     "active_vehicles": active_count,
+                    "parking": parking(detections, self.bays) if has_source else {},
                     "total_passed": self.total_scanned,
                     "total_violations": self.total_violations,
                     "total_fines_inr": self.total_fines_inr,

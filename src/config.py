@@ -1,4 +1,5 @@
 import importlib
+from functools import lru_cache
 import os
 import sqlite3
 import threading
@@ -110,8 +111,23 @@ class _DatabaseConnection:
     def commit(self):
         self._connection.commit()
 
+    def rollback(self):
+        self._connection.rollback()
+
     def close(self):
         self._connection.close()
+
+
+@lru_cache(maxsize=2)
+def postgres_pool(url):
+    from sqlalchemy.pool import QueuePool
+    driver = importlib.import_module("pg8000.dbapi")
+    parsed = urlparse(url)
+    return QueuePool(lambda: driver.connect(
+        host=parsed.hostname or "localhost", port=parsed.port or 5432,
+        database=unquote(parsed.path.lstrip("/")), user=unquote(parsed.username or ""),
+        password=unquote(parsed.password or ""), timeout=10,
+    ), pool_size=8, max_overflow=8, timeout=10, recycle=900, reset_on_return="rollback")
 
 
 def _connect_database(db_file: str) -> _DatabaseConnection:
@@ -122,25 +138,7 @@ def _connect_database(db_file: str) -> _DatabaseConnection:
                 "DATABASE_URL must use the postgres:// or postgresql:// scheme. "
                 "For SQLite, leave DATABASE_URL unset and optionally set SQLITE_DATABASE_DIR."
             )
-        try:
-            postgres_driver = importlib.import_module("pg8000.dbapi")
-        except ModuleNotFoundError as exc:
-            if exc.name != "pg8000":
-                raise
-            raise RuntimeError(
-                "DATABASE_URL is set, but pg8000 is not installed. Install project "
-                "dependencies with 'pip install -r requirements.txt'."
-            ) from exc
-        parsed_url = urlparse(DATABASE_URL)
-        connection = postgres_driver.connect(
-            host=parsed_url.hostname or "localhost",
-            port=parsed_url.port or 5432,
-            database=unquote(parsed_url.path.lstrip("/")),
-            user=unquote(parsed_url.username or ""),
-            password=unquote(parsed_url.password or ""),
-            timeout=10,
-        )
-        return _DatabaseConnection(connection, is_postgres=True)
+        return _DatabaseConnection(postgres_pool(DATABASE_URL).connect(), is_postgres=True)
 
     sqlite_path = os.path.abspath(os.path.join(SQLITE_DATABASE_DIR or ".", db_file))
     os.makedirs(os.path.dirname(sqlite_path), exist_ok=True)

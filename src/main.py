@@ -1,4 +1,12 @@
 import argparse
+import logging
+import psutil
+from collections import OrderedDict
+
+if __package__:
+    from src.services import accounts
+else:
+    from services import accounts
 import asyncio
 import csv
 import hashlib
@@ -190,6 +198,9 @@ async def lifespan(_app: FastAPI):
         while True:
             try:
                 await asyncio.to_thread(engine.operations.scheduled_reports)
+                if os.getenv("TRAFFIC_DAILY_BACKUP") == "1":
+                    from scripts.maintenance import backup_if_due
+                    await asyncio.to_thread(backup_if_due)
             except Exception:
                 import logging
                 logging.exception("Period report generation failed")
@@ -259,7 +270,22 @@ async def request_context_middleware(request: Request, call_next):
     request_id = uuid.uuid4().hex
     request.state.request_id = request_id
     started_at = time.perf_counter()
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        logging.exception("Request failed %s", request_id)
+        response = JSONResponse({"detail": "Internal error", "request_id": request_id}, status_code=500)
+    route = getattr(request.scope.get("route"), "path", "unknown")
+    actor = getattr(request.state, "actor", "anonymous")
+    elapsed = round(1000 * (time.perf_counter() - started_at), 2)
+    timings.append(elapsed)
+    logging.getLogger("uvicorn.error").info(json.dumps(dict(request_id=request_id, route=route,
+        method=request.method, status=response.status_code, ms=elapsed)))
+    if request.method != "GET" or "evidence" in route or "snapshot" in route:
+        try:
+            await asyncio.to_thread(accounts.record, actor, request.method + " " + route, response.status_code)
+        except sqlite3.Error:
+            logging.exception("Audit write failed %s", request_id)
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Process-Time-Ms"] = f"{(time.perf_counter() - started_at) * 1000:.2f}"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -278,7 +304,12 @@ async def api_authentication_middleware(request: Request, call_next):
         return await call_next(request)
     if path != "/offer" and not path.startswith("/api/"):
         return await call_next(request)
+    if path in {"/api/auth/login","/api/auth/logout"} and LOCAL_DEMO_NO_AUTH:
+        return JSONResponse({"detail":"Account endpoints are disabled in open demo mode"},403)
+    if path == "/api/auth/login":
+        return await call_next(request)
     if LOCAL_DEMO_NO_AUTH:
+        request.state.actor = "local-demo"
         request.state.authenticated_role = OPERATOR
         return await call_next(request)
 
@@ -295,7 +326,10 @@ async def api_authentication_middleware(request: Request, call_next):
             },
         )
     try:
-        role = authenticate_token(token.strip())
+        user = await asyncio.to_thread(accounts.identity, token.strip()) if token.strip().startswith("ts.") else None
+        role = user[1] if user else authenticate_token(token.strip())
+        request.state.actor = user[0] if user else "shared:" + (role or "invalid")
+        request.state.session = token.strip() if user else None
     except AuthenticationConfigurationError as error:
         return JSONResponse(
             {"detail": str(error)},
@@ -313,7 +347,7 @@ async def api_authentication_middleware(request: Request, call_next):
                 "X-Content-Type-Options": "nosniff",
             },
         )
-    if not role_allows(role, needed_role):
+    if role != "admin" and path != "/api/auth/logout" and not role_allows(role, needed_role):
         return JSONResponse(
             {"detail": f"The {needed_role} role is required for this operation."},
             status_code=403,
@@ -321,6 +355,54 @@ async def api_authentication_middleware(request: Request, call_next):
         )
     request.state.authenticated_role = role
     return await call_next(request)
+
+
+timings = deque(maxlen=500)
+limits = OrderedDict()
+app.post("/api/auth/login")(accounts.login)
+app.post("/api/auth/logout")(accounts.logout)
+app.get("/api/admin/audit")(accounts.history)
+
+
+@app.middleware("http")
+async def version_and_limits(request: Request, call_next):
+    path = request.scope["path"]
+    if path.startswith("/api/v1/"):
+        path = request.scope["path"] = "/api/" + path[8:]
+        request.scope["raw_path"] = path.encode()
+    if path.startswith("/api/") and request.method != "OPTIONS":
+        login = path == "/api/auth/login"
+        key = (request.client.host if request.client else "local", login)
+        now = time.monotonic()
+        bucket = limits.setdefault(key, deque())
+        limits.move_to_end(key)
+        if len(limits) > 4096:
+            limits.popitem(last=False)
+        while bucket and bucket[0] <= now - 60:
+            bucket.popleft()
+        if len(bucket) >= (10 if login else 900):
+            return JSONResponse({"detail": "Try again later"}, 429, headers={"Retry-After": "60"})
+        bucket.append(now)
+    response = await call_next(request)
+    if path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/api/challans/delivery")
+def delivery_status():
+    return ap_rto_gateway.outbox.counts(ap_rto_gateway.destination)
+
+
+@app.get("/api/performance")
+def performance():
+    values = sorted(timings)
+    engine = pipeline_engine
+    return dict(cpu=psutil.cpu_percent(), memory_mb=round(psutil.Process().memory_info().rss / 1048576),
+                p95_ms=values[int(.95 * len(values))] if values else None,
+                fps=engine.telemetry.get("fps") if engine else None,
+                device=engine.model.device if engine else None,
+                model=engine.model_path.name if engine else None)
 
 
 app.add_middleware(
@@ -333,7 +415,7 @@ app.add_middleware(
 
 class TelemetrySettings(BaseModel):
     speed_limit: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    distance_m: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    distance_m: float | None = Field(default=None, gt=0, le=10000, allow_inf_nan=False)
     conf: float | None = Field(default=None, allow_inf_nan=False)
     line1_y: int | None = None
     line2_y: int | None = None
@@ -345,6 +427,11 @@ class TelemetrySettings(BaseModel):
 
 def apply_settings(data):
     settings = TelemetrySettings.model_validate(data)
+    if settings.calibrated:
+        if None in (settings.line1_y, settings.line2_y, settings.distance_m):
+            raise ValueError("Specify both lines and the measured distance")
+        if not 50 <= settings.line1_y <= 650 or not settings.line1_y + 30 <= settings.line2_y <= 700:
+            raise ValueError("Invalid calibration lines")
     if pipeline_engine is not None:
         pipeline_engine.update_params(**settings.model_dump(exclude_none=True))
 
@@ -356,6 +443,7 @@ async def websocket_telemetry(websocket: WebSocket):
         await websocket.close(code=4403, reason="WebSocket origin is not allowed.")
         return
     await websocket.accept()
+    session_token = None
     if LOCAL_DEMO_NO_AUTH:
         role = OPERATOR
     else:
@@ -373,8 +461,11 @@ async def websocket_telemetry(websocket: WebSocket):
                 await websocket.close(code=4401, reason="Authentication is required.")
                 return
             try:
+                token = auth_data.get("token") if isinstance(auth_data, dict) else None
+                user = await asyncio.to_thread(accounts.identity, token)
+                session_token = token if user else None
                 role = (
-                    authenticate_token(auth_data.get("token"))
+                    (user[1] if user else authenticate_token(token))
                     if isinstance(auth_data, dict) and auth_data.get("type") == "auth"
                     else None
                 )
@@ -387,7 +478,19 @@ async def websocket_telemetry(websocket: WebSocket):
         await websocket.send_json({"type": "authenticated", "role": role})
         active_websocket_clients.add(websocket)
         while True:
-            data_text = await websocket.receive_text()
+            if session_token:
+                if not await asyncio.to_thread(accounts.identity, session_token):
+                    await websocket.close(code=4401)
+                    return
+                try:
+                    data_text = await asyncio.wait_for(websocket.receive_text(), 5)
+                except asyncio.TimeoutError:
+                    continue
+                if not await asyncio.to_thread(accounts.identity, session_token):
+                    await websocket.close(code=4401)
+                    return
+            else:
+                data_text = await websocket.receive_text()
             try:
                 data = json.loads(data_text)
             except json.JSONDecodeError:
@@ -396,12 +499,12 @@ async def websocket_telemetry(websocket: WebSocket):
             if not isinstance(data, dict):
                 await websocket.send_json({"error": "Telemetry settings must be a JSON object."})
                 continue
-            if role != OPERATOR:
+            if role not in (OPERATOR, "admin"):
                 await websocket.send_json({"error": "Operator access is required to change settings."})
                 continue
             try:
                 apply_settings(data)
-            except ValidationError:
+            except ValueError:
                 await websocket.send_json({"error": "Invalid telemetry settings."})
     except (WebSocketDisconnect, ConnectionResetError, RuntimeError):
         pass
@@ -486,7 +589,7 @@ async def api_auth_session(request: Request):
 
 
 @app.get("/api/system/overview")
-async def api_system_overview():
+def api_system_overview():
     return JSONResponse(_system_overview())
 
 
@@ -498,6 +601,7 @@ async def api_detections():
     return JSONResponse({
         "model": telemetry.get("detection_model", os.path.basename(MODEL_PATH)),
         "counts": telemetry.get("object_counts", {}),
+        "parking": telemetry.get("parking", {}),
         "scene_model": telemetry.get("scene_model"),
         "supported_labels": telemetry.get("supported_labels", []),
         "all_objects": telemetry.get("all_objects", True),
@@ -536,17 +640,20 @@ class VideoOffer(BaseModel):
 
 
 @app.post("/offer")
-async def offer(params: VideoOffer):
+async def offer(params: VideoOffer, request: Request):
     if master_track is None:
         raise HTTPException(status_code=503, detail="WebRTC master track not initialized")
 
     client_offer = RTCSessionDescription(sdp=params.sdp, type=params.type)
     pc = RTCPeerConnection()
+    session = getattr(request.state, "session", None)
 
     @pc.on("datachannel")
     def on_datachannel(channel):
         @channel.on("message")
         def on_message(msg):
+            if session and not accounts.identity(session):
+                return
             try:
                 apply_settings(json.loads(msg))
             except (TypeError, ValueError):
@@ -555,8 +662,11 @@ async def offer(params: VideoOffer):
     @pc.on("connectionstatechange")
     async def on_connectionstatechange():
         if pc.connectionState in ["failed", "closed"]:
-            await pc.close()
             peer_connections.discard(pc)
+            if getattr(pc, "session_watcher", None) and pc.session_watcher is not asyncio.current_task():
+                pc.session_watcher.cancel()
+            if pc.connectionState != "closed":
+                await pc.close()
 
     try:
         peer_connections.add(pc)
@@ -564,6 +674,15 @@ async def offer(params: VideoOffer):
         await pc.setRemoteDescription(client_offer)
         answer = await pc.createAnswer()
         await pc.setLocalDescription(answer)
+        if session:
+            async def watch_session():
+                while pc in peer_connections:
+                    await asyncio.sleep(5)
+                    if not await asyncio.to_thread(accounts.identity, session):
+                        peer_connections.discard(pc)
+                        await pc.close()
+                        break
+            pc.session_watcher = asyncio.create_task(watch_session())
         return {"sdp": pc.localDescription.sdp, "type": pc.localDescription.type}
     except BaseException as exc:
         peer_connections.discard(pc)
@@ -645,7 +764,7 @@ async def api_switch_source(source: Literal["0", "sim", "synthetic_sim"]):
 
 
 @app.get("/api/view_snapshot")
-async def view_snapshot(file: str):
+def view_snapshot(file: str):
     clean_filename = os.path.basename(file)
     file_path = os.path.join(EVIDENCE_DIR, clean_filename)
     if os.path.exists(file_path):
@@ -689,7 +808,7 @@ async def view_snapshot(file: str):
 
 
 @app.get("/api/export_violations")
-async def export_violations():
+def export_violations():
     csv_file = CSV_LOG_FILE
     if os.path.exists(csv_file):
         return FileResponse(csv_file, media_type="text/csv", filename="Traffic_Violations_Report.csv")
@@ -868,12 +987,12 @@ def api_queue_offline_challan(data: dict[str, Any]):
 
 
 @app.get("/api/challans/offline_queue")
-async def api_list_offline_challans():
+def api_list_offline_challans():
     return JSONResponse({"items": advanced_features.list_offline_queue()})
 
 
 @app.post("/api/challans/offline_queue/sync")
-async def api_sync_offline_challans():
+def api_sync_offline_challans():
     return JSONResponse(advanced_features.sync_offline_queue())
 
 
@@ -914,7 +1033,7 @@ def api_upload_appeal_evidence(file: UploadFile):
 
 
 @app.get("/api/appeals")
-async def api_list_appeals():
+def api_list_appeals():
     return JSONResponse({"appeals": advanced_features.list_appeals()})
 
 
@@ -999,16 +1118,18 @@ def api_record_model_quality(review: ModelQualityReview):
 
 
 @app.get("/api/model_quality")
-async def api_model_quality_summary():
+def api_model_quality_summary():
     return JSONResponse(advanced_features.model_quality_summary())
 
 
 @app.get("/api/privacy/evidence_access")
-async def api_evidence_access_log():
+def api_evidence_access_log():
     return JSONResponse({"accesses": advanced_features.evidence_accesses()})
 
 
-if __name__ == "__main__":
+def run():
+    global DASHBOARD_API_URL, DASHBOARD_UI_URL, DASHBOARD_API_INTERFACE_URL
+    global VIDEO_SRC, MODEL_PATH, LOCAL_DEMO_NO_AUTH
     parser = argparse.ArgumentParser(
         description="Real-Time Multi-Hazard Traffic Surveillance and Automated e-Challan System using Edge YOLO and WebRTC",
         epilog=(
@@ -1018,7 +1139,7 @@ if __name__ == "__main__":
         ))
     parser.add_argument("--source", type=str, default="0",
                         help="Video source: camera index (0), RTSP URL, or file path")
-    parser.add_argument("--model", type=str, default=MODEL_PATH, help="YOLO26 .pt checkpoint or end-to-end .onnx model path")
+    parser.add_argument("--model", type=str, default=None, help="YOLO26 .pt checkpoint or end-to-end .onnx model path")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host IP address")
     parser.add_argument("--port", type=int, default=8000, help="REST API port")
     parser.add_argument("--dashboard-port", type=int, default=8080, help="Dashboard web port")
@@ -1048,6 +1169,15 @@ if __name__ == "__main__":
         parser.error("--local-demo-no-auth requires --host to be localhost or a loopback IP.")
 
     VIDEO_SRC = int(args.source) if args.source.isdigit() else args.source
+    if not args.model:
+        from pathlib import Path
+        registry = Path(PROJECT_ROOT, "data/private/model.json")
+        args.model = MODEL_PATH
+        if registry.exists():
+            active = json.loads(registry.read_text())["active"]
+            if hashlib.sha256(Path(active["path"]).read_bytes()).hexdigest() != active["sha256"]:
+                parser.error("Selected model checksum mismatch. Specify --model explicitly.")
+            args.model = active["path"]
     MODEL_PATH = args.model if os.path.isabs(args.model) else _project_path(args.model)
     LOCAL_DEMO_NO_AUTH = args.local_demo_no_auth
     ap_rto_gateway.env = args.env
@@ -1080,10 +1210,18 @@ if __name__ == "__main__":
     print(" Weather Engine:    FRAME-BASED VISIBILITY HEURISTIC")
     print(" Carbon Audit:      LOCAL EMISSION ESTIMATE")
     print(" HSRP Audit:        LOCAL PLATE-FORMAT CHECK ONLY")
-    print(" Local Optimizer:   EXPERIMENTAL STATEVECTOR DEMO (NO QUANTUM HARDWARE)")
-    print(" Local Search:      CLASSICAL DEMO (NO QUANTUM SPEEDUP)")
     print(" Hazard Heuristic:  UNVALIDATED LOCAL DEMO (NOT FOR ENFORCEMENT)")
     print("=" * 85 + "\n")
-    _start_auxiliary_server(dashboard_app, "Dashboard", args.host, args.dashboard_port)
-    _start_auxiliary_server(api_interface_app, "API Explorer", args.host, args.api_interface_port)
-    uvicorn.run(app, host=args.host, port=args.port)
+    servers = []
+    try:
+        servers.append(_start_auxiliary_server(dashboard_app, "Dashboard", args.host, args.dashboard_port))
+        servers.append(_start_auxiliary_server(api_interface_app, "API Explorer", args.host, args.api_interface_port))
+        uvicorn.run(app, host=args.host, port=args.port)
+    finally:
+        for server, thread in servers:
+            server.should_exit = True
+            thread.join(timeout=5)
+
+
+if __name__ == "__main__":
+    run()

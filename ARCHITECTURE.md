@@ -47,7 +47,7 @@ Streamlit records viewer can be started independently.
 The dashboard serves its HTML template from `src/web/templates/` and its CSS
 and JavaScript from `src/web/static/` under the dashboard app's `/static/` path.
 
-Protected REST endpoints use separate viewer/operator bearer tokens loaded
+Protected REST endpoints accept individual account sessions or viewer/operator bearer tokens loaded
 from the ignored local `.env`; viewer access is read-only and operator access
 is required for state-changing API operations. Health and a non-sensitive
 prototype overview are public. The telemetry WebSocket requires an initial
@@ -152,16 +152,70 @@ are stored in `uploads/citizen_uploads/`; violation evidence images are stored
 in `evidence/violations/`; and the YOLO26 checkpoint is stored in `assets/models/`.
 These artifacts stay on disk and are intentionally excluded from Git. The
 repository includes directory placeholders, not local database contents,
-datasets, evidence, credentials, or model weights.
+datasets, evidence, credentials, or private model candidates. The IDD baseline checkpoint is included.
 
 The API upload endpoint accepts MP4/AVI/MOV/MKV video only, checks that the
 file can be decoded, generates a server-side filename, and limits uploads to
-500 MiB. Protected API responses are marked `no-store`; local files and
-database contents are not encrypted by the application. Network deployment
+500 MiB. Protected API responses use `no-store`. New operator case photos and clips support opt-in Fernet encryption. Other local files and database fields need storage protection. Network deployment
 requires an HTTPS reverse proxy, private application ports, encrypted storage
 and backups, access-controlled host/database accounts, and an approved privacy
 and retention policy. The project is not certified for enforcement or
 emergency-response use.
+
+## Deployment and data flow
+
+~~~mermaid
+flowchart LR
+    A[Simulator or video] --> B[YOLO and motion tracking]
+    B --> C[Calibration and candidate rules]
+    C --> D[Operator review]
+    D -->|Approved| E[Local demo citation]
+    E --> F[Sandbox delivery queue]
+    B --> G[Sampled analytics]
+    H[Camera wall] --> I[Plate OCR and rider review]
+    G --> J[Dashboard]
+    I --> J
+    J --> K[Authenticated REST and WebSocket]
+    K --> D
+~~~
+
+## Storage relationships
+
+~~~mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : owns
+    USERS ||--o{ AUDIT : acts
+    CASES ||--o{ CLIPS : records
+    CASES ||--o| DELIVERY : approves
+    REVIEWS ||--o| REVIEW_CAMERA : identifies
+    USERS {
+        string name PK
+        string role
+    }
+    SESSIONS {
+        string id PK
+        string name
+        int expires
+    }
+    CASES {
+        string id PK
+        string status
+        string challan
+    }
+    CLIPS {
+        string id
+        float offset
+        blob frame
+    }
+    DELIVERY {
+        string target
+        string number
+        string state
+        string receipt
+    }
+~~~
+
+These relationships are logical. Sessions and audit records live in the private accounts database. Case evidence, sample counts and correction reviews use the local operations database. Delivery has a separate SQLite store. Registry, appeal and ledger tables use the configured SQL backend. Shared-token audit entries carry a role label.
 
 ## Service interfaces
 
@@ -200,13 +254,12 @@ different or empty database.
   on the project's road-camera conditions. Exact screenshot-like detection
   requires the relevant original footage and labeled examples for evaluation
   and, if needed, model fine-tuning.
-- Dedicated number-plate detection and OCR are not implemented. Format
-  validation does not read plates from video or establish vehicle identity.
-- Tracking uses IoU association rather than a learned multi-object tracker;
+- The camera wall runs local plate detection and OCR. Repeated observations require the same source version and overlapping boxes. A plate reading cannot establish identity.
+- Tracking combines IoU and a short motion estimate.
   identities may change during occlusion or abrupt object motion.
 - Estimated vehicle speed depends on camera calibration, line placement, and
   measured distance. Detection boxes alone are not a verified speed sensor.
-- The Streamlit viewer is read-only. It reads violation details from the CSV in
+- Streamlit viewers are read-only. Operators can update the advanced features. It reads violation details from the CSV in
   SQLite mode and from `traffic_violations` in PostgreSQL mode.
 - Camera input, PostgreSQL credentials, model files, videos, and evidence
   snapshots are machine-local runtime configuration/data and are not committed.

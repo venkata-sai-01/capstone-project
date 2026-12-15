@@ -1,4 +1,5 @@
 import asyncio
+from .delivery import Outbox
 import hashlib
 import hmac
 import json
@@ -388,14 +389,14 @@ class ChallanBlockchainLedger:
             block: BlockchainBlock = {
                 "index": new_index,
                 "timestamp": now_str,
-                "challan_data": challan_payload,
+                "challan_data": json.loads(raw_data),
                 "prev_hash": prev_block["block_hash"],
                 "merkle_root": merkle_root,
                 "block_hash": block_hash,
                 "nonce": nonce
             }
-            self.chain.append(block)
             self._save_block_to_db(block)
+            self.chain.append(block)
             self._integrity_cache = None
             return block
 
@@ -412,6 +413,10 @@ class ChallanBlockchainLedger:
                     self._integrity_cache = (False, f"Broken link between Block #{i - 1} and #{i}", i)
                     return self._integrity_cache
 
+                digest = hashlib.sha256(json.dumps(current["challan_data"], sort_keys=True).encode()).hexdigest()
+                if digest != current["merkle_root"]:
+                    self._integrity_cache = (False, f"Payload mismatch at Block #{i}", i)
+                    return self._integrity_cache
                 recalculated = self._calculate_hash(
                     current["index"], current["timestamp"], current["merkle_root"], current["prev_hash"],
                     current["nonce"]
@@ -421,7 +426,7 @@ class ChallanBlockchainLedger:
                     return self._integrity_cache
 
             self._integrity_cache = (
-                True, "Blockchain Verified: All Challans 100% Tamper-Proof", len(self.chain)
+                True, "Ledger hashes verified", len(self.chain)
             )
             return self._integrity_cache
 
@@ -643,14 +648,18 @@ class CitizenSafetyPortalEngine:
         }
 
         with self.lock:
-            cur = self.conn.cursor()
-            # language=sqlite
-            cur.execute("INSERT INTO citizen_reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
-                report["report_id"], report["timestamp"], report["report_type"],
-                report["location"], report["description"], report["plate_number"],
-                report["contact_phone"], report["status"], report["media_path"]
-            ))
-            self.conn.commit()
+            try:
+                cur = self.conn.cursor()
+                # language=sqlite
+                cur.execute("INSERT INTO citizen_reports VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+                    report["report_id"], report["timestamp"], report["report_type"],
+                    report["location"], report["description"], report["plate_number"],
+                    report["contact_phone"], report["status"], report["media_path"]
+                ))
+                self.conn.commit()
+            except Exception:
+                self.conn.rollback()
+                raise
             self.reports.insert(0, report)
 
         return report
@@ -722,7 +731,8 @@ class APRTOIntegrationGateway:
         self.api_token = api_token or os.environ.get("RTO_API_TOKEN", "")
         self._signing_key = self.secret_key or secrets.token_urlsafe(48)
         self.env = env
-        self.outbound_queue: queue.Queue = queue.Queue(maxsize=2000)
+        self.outbox = Outbox()
+        self.receipt = None
         self.running: bool = False
         self.thread: Optional[threading.Thread] = None
         self.total_dispatched: int = 0
@@ -744,34 +754,44 @@ class APRTOIntegrationGateway:
         ).hexdigest()
         return signature
 
+    @property
+    def destination(self):
+        return "SANDBOX" if self.env=="SANDBOX" else self.env + ":" + hashlib.sha256(self.api_base.encode()).hexdigest()
+
     def submit_challan_async(self, challan_payload: Dict[str, Any]):
-        try:
-            challan_payload["digital_signature"] = self.signature_for(challan_payload)
-
-            mined_block = blockchain_ledger.mint_challan_block(challan_payload)
-            challan_payload["blockchain_block_index"] = mined_block["index"]
-            challan_payload["blockchain_hash"] = mined_block["block_hash"]
-
-            self.outbound_queue.put_nowait(challan_payload)
-        except queue.Full:
-            print("[RTO Gateway] Buffer full. Record dropped.")
+        challan_payload["digital_signature"] = self.signature_for(challan_payload)
+        mined_block = blockchain_ledger.mint_challan_block(challan_payload)
+        challan_payload["blockchain_block_index"] = mined_block["index"]
+        challan_payload["blockchain_hash"] = mined_block["block_hash"]
+        self.outbox.put(self.destination,challan_payload)
 
     def _dispatcher_worker(self):
         asyncio.run(self._async_dispatch_loop())
 
     async def _async_dispatch_loop(self):
+        import sqlite3
+        import logging
         while self.running:
             try:
-                payload = self.outbound_queue.get(timeout=0.2)
-            except queue.Empty:
-                await asyncio.sleep(0.05)
-                continue
-
-            success = await self._send_to_rto(payload)
-            if success:
-                self.total_dispatched += 1
-            else:
-                self.failed_dispatches += 1
+                item = self.outbox.claim(self.destination)
+                if not item:
+                    await asyncio.sleep(.5)
+                    continue
+                payload, attempt = item
+                self.receipt = None
+                success = await self._send_to_rto(payload)
+                if success:
+                    state = "LOCAL_ONLY" if self.env=="SANDBOX" else "CONFIRMED"
+                    self.total_dispatched += 1
+                elif self.dispatch_status == "external_dispatch_failed" and attempt < 3:
+                    state = "QUEUED"
+                else:
+                    state = "CHECK_REQUIRED"
+                    self.failed_dispatches += 1
+                self.outbox.finish(self.destination,payload["challan_no"],attempt,state,self.receipt)
+            except sqlite3.Error:
+                logging.exception("Delivery store unavailable")
+                await asyncio.sleep(2)
 
     async def _send_to_rto(self, payload: Dict[str, Any]) -> bool:
         if self.env == "SANDBOX":
@@ -801,6 +821,7 @@ class APRTOIntegrationGateway:
 
         headers = {
             "Authorization": f"Bearer {self.api_token}",
+            "Idempotency-Key": str(payload.get("challan_no", "")),
             "X-Signature": str(payload.get("digital_signature", "")),
             "Content-Type": "application/json",
         }
@@ -811,9 +832,21 @@ class APRTOIntegrationGateway:
                     f"{self.api_base}/echallan/issue",
                     json=payload,
                     headers=headers,
-                    timeout=timeout,
+                    timeout=timeout, allow_redirects=False,
                 ) as response:
-                    succeeded = response.status in (200, 201)
+                    if response.status >= 500:
+                        self.dispatch_status = "external_dispatch_failed"
+                        return False
+                    succeeded = False
+                    if response.status in (200, 201):
+                        try:
+                            receipt = await response.json()
+                            succeeded = bool(isinstance(receipt, dict) and receipt.get("receipt_id")
+                                             and receipt.get("challan_no") == payload["challan_no"])
+                            if succeeded:
+                                self.receipt = str(receipt["receipt_id"])
+                        except (ValueError, aiohttp.ContentTypeError):
+                            pass
                     self.dispatch_status = (
                         "external_dispatch_connected"
                         if succeeded
@@ -827,7 +860,7 @@ class APRTOIntegrationGateway:
     def stop(self):
         self.running = False
         if self.thread is not None and self.thread.is_alive():
-            self.thread.join(timeout=1.0)
+            self.thread.join(timeout=7.0)
             self.thread = None
 
 ap_cctns_radar = APCCTNSHotlistDatabase()
@@ -895,6 +928,7 @@ class APVehicleRegistryEngine:
         registration = lookup_indian_vehicle_code(profile["plate"])
         if registration is not None:
             profile.update(registration)
+            profile["rto_area"] = registration["rto_area"] or profile["district"]
         return profile
 
     def resolve_plate_to_profile(self, raw_plate: str, v_type: str = "car") -> Dict[str, Any]:
@@ -1204,6 +1238,7 @@ class DynamicTrafficGrabber:
             self.cap.release()
             self.cap = None
 
+        self.retry_at = time.monotonic() + 8
         self.duration = None
         if src == "synthetic_sim":
             self.cap = None
@@ -1235,9 +1270,9 @@ class DynamicTrafficGrabber:
                 if fps > 0 and total > 0:
                     self.duration = (total/fps, fps)
             self.watchdog.ping()
-            print(f"[DynamicGrabber] Ingestion Pipeline Active on: {src}")
+            print(f"[DynamicGrabber] Ingestion Pipeline Active on: {self.source_version}")
         else:
-            print(f"[DynamicGrabber] Feed '{src}' unavailable. Smart Highway Simulation Active.")
+            print(f"[DynamicGrabber] Feed unavailable. Smart Highway Simulation Active.")
             self.has_source = False
 
     def switch_source(self, new_src: Union[int, str]):
@@ -1256,6 +1291,9 @@ class DynamicTrafficGrabber:
         dash_offset = 0
         while self.running:
             with self.lock:
+                if not self.has_source and (isinstance(self.src, int) or str(self.src).startswith("rtsp://")) and time.monotonic() >= self.retry_at:
+                    self.source_version += 1
+                    self._init_capture(self.src)
                 has_src = self.has_source
                 source_version = self.source_version
                 cap_ref = self.cap

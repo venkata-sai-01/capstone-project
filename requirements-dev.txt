@@ -1,0 +1,11 @@
+-r requirements.txt
+pytest
+httpx
+httpx2
+coverage
+playwright
+ruff
+mypy
+black
+locust
+pip-audit

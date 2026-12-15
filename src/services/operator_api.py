@@ -24,7 +24,7 @@ class Annotation(BaseModel):
 class Correction(BaseModel):
     capture: uuid.UUID
     boxes: list[Annotation] = Field(max_length=200)
-    lighting: Literal["day", "night"]
+    lighting: Literal["day", "night", "rain"]
 
 
 def register(app, engine, quality):
@@ -35,6 +35,16 @@ def register(app, engine, quality):
         if current is None:
             raise HTTPException(503, "Pipeline unavailable")
         return current
+
+    @app.get("/api/operations/daily")
+    def daily():
+        from .trends import daily_brief
+        return daily_brief(live().operations.db)
+
+    @app.get("/api/operations/trends")
+    def trends():
+        from .trends import summarize
+        return summarize(live().operations.db)
 
     @app.get("/api/operations")
     def overview():
@@ -135,7 +145,7 @@ def register(app, engine, quality):
             (out/"classes.txt").write_text("\n".join(CLASSES))
             (out/"reviews"/(key+".json")).write_text(json.dumps(dict(camera=camera,
                 original=detections, reviewed=body.model_dump(mode="json"))))
-            ops.score_review(key, body.lighting, detections, body.boxes)
+            ops.score_review(key, body.lighting, detections, body.boxes, camera)
             captures.pop(key)
         return {"saved":len(lines)}
 

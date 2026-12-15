@@ -334,7 +334,7 @@ websocketButton.addEventListener('click', event => {
         socket.addEventListener('message', event => {
             const message = JSON.parse(event.data);
             if (message.type !== 'authenticated') return;
-            if (message.role !== 'operator') {
+            if (!['operator','admin'].includes(message.role)) {
                 websocketResponse.replaceChildren(text('strong', 'An operator token is required to change telemetry settings.', 'bad'));
                 socket.close();
                 return;
@@ -415,7 +415,7 @@ window.setDashboardAccessToken = async () => {{
         window.TRAFFIC_AUTH_TOKEN = token;
         window.TRAFFIC_AUTH_ROLE = session.role;
         window.setDashboardAccessMessage(
-            session.role === 'operator'
+            ['operator','admin'].includes(session.role)
                 ? 'Connected as operator. Protected reads and controls are enabled.'
                 : 'Connected as viewer. Reads are enabled; use the operator token for uploads, streams, and controls.'
         );
@@ -454,7 +454,7 @@ window.fetch = (input, init) => {{
     const apiOrigin = new URL(window.TRAFFIC_API_BASE).origin;
     const target = new URL(requestUrl, window.location.href);
     const isApiRequest = target.origin === apiOrigin;
-    const isPublicRequest = ['/', '/api/health', '/api/system/overview'].includes(target.pathname);
+    const isPublicRequest = ['/api/auth/login', '/', '/api/health', '/api/system/overview'].includes(target.pathname);
     const method = (init && init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
     if (isApiRequest && !isPublicRequest && !window.TRAFFIC_LOCAL_DEMO_NO_AUTH && !window.TRAFFIC_AUTH_TOKEN) {{
         window.setDashboardAccessMessage('Access required. Enter a token from .env and click Connect; operator access is required for this action.', true);
@@ -463,7 +463,7 @@ window.fetch = (input, init) => {{
             headers: {{'Content-Type': 'application/json'}}
         }}));
     }}
-    if (isApiRequest && !isPublicRequest && !window.TRAFFIC_LOCAL_DEMO_NO_AUTH && method !== 'GET' && window.TRAFFIC_AUTH_ROLE !== 'operator') {{
+    if (isApiRequest && !isPublicRequest && !window.TRAFFIC_LOCAL_DEMO_NO_AUTH && method !== 'GET' && target.pathname !== '/api/auth/logout' && !['operator','admin'].includes(window.TRAFFIC_AUTH_ROLE)) {{
         window.setDashboardAccessMessage('This action requires an operator token. Connect with the operator token from .env.', true);
         return Promise.resolve(new Response(JSON.stringify({{detail: 'Operator access is required.'}}), {{
             status: 403,

@@ -1,0 +1,18 @@
+{
+  "baseline": {
+    "frames": 128,
+    "matched": 8,
+    "labeled": 106,
+    "predicted": 22,
+    "recall": 0.07547169811320754,
+    "precision": 0.36363636363636365
+  },
+  "fusion": {
+    "frames": 128,
+    "matched": 19,
+    "labeled": 106,
+    "predicted": 65,
+    "recall": 0.1792452830188679,
+    "precision": 0.2923076923076923
+  }
+}

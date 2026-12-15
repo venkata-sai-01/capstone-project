@@ -85,6 +85,8 @@ class AdvancedTrafficFeatures:
                 )
                 """
             )
+            cursor.execute("CREATE INDEX IF NOT EXISTS duplicate_window ON duplicate_violations(plate,violation_type,observed_at)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS queue_state ON offline_challan_queue(status,created_at)")
             connection.commit()
         finally:
             connection.close()
@@ -170,14 +172,18 @@ class AdvancedTrafficFeatures:
         connection = _connect_database(self.db_file)
         try:
             cursor = connection.cursor()
+            if getattr(connection, "is_postgres", False):
+                cursor.execute("LOCK TABLE duplicate_violations IN SHARE ROW EXCLUSIVE MODE")
+            else:
+                cursor.execute("BEGIN IMMEDIATE")
             cursor.execute(
                 """
                 SELECT duplicate_id, challan_no, observed_at
                 FROM duplicate_violations
-                WHERE plate = ? AND violation_type = ?
+                WHERE plate = ? AND lower(violation_type) = ?
                 ORDER BY observed_at DESC LIMIT 1
                 """,
-                (plate.upper().strip(), violation_type.strip()),
+                (plate.upper().strip(), violation_type.strip().lower()),
             )
             previous = cursor.fetchone()
             if previous:
@@ -198,7 +204,7 @@ class AdvancedTrafficFeatures:
                 (
                     duplicate_id,
                     plate.upper().strip(),
-                    violation_type.strip(),
+                    violation_type.strip().lower(),
                     challan_no,
                     now.strftime("%Y-%m-%d %H:%M:%S"),
                 ),
@@ -251,10 +257,10 @@ class AdvancedTrafficFeatures:
             cursor = connection.cursor()
             cursor.execute(
                 "UPDATE offline_challan_queue SET status = ?, synced_at = ? WHERE status = ?",
-                ("SYNCED", now, "QUEUED"),
+                ("LOCAL_ONLY", now, "QUEUED"),
             )
             connection.commit()
-            return {"synced": True, "status": "SYNCED", "synced_at": now}
+            return {"synced": False, "status": "LOCAL_ONLY", "processed_at": now, "external_confirmed": False}
         finally:
             connection.close()
 

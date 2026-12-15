@@ -348,6 +348,15 @@ let pc = null;
             streamStatus.textContent = message;
         }
 
+        let retryTimer, retryCount = 0;
+        function retryStream() {
+            if (!window.TRAFFIC_AUTH_TOKEN && !window.TRAFFIC_LOCAL_DEMO_NO_AUTH) return;
+            if (retryCount >= 4) return;
+            const delay = 1000 * 2 ** retryCount++;
+            streamStatus.textContent = 'Reconnecting in ' + delay / 1000 + 's…';
+            retryTimer = setTimeout(() => { if (!pc) toggleStream(); }, delay);
+        }
+
         function endStream(placeholder, message) {
             const connection = pc;
             pc = null;
@@ -360,10 +369,12 @@ let pc = null;
         }
 
         streamVideo.addEventListener('playing', () => {
+            retryCount = 0;
             if (pc && streamVideo.srcObject) showStreamState('', 'Stream is live.');
         });
 
         async function toggleStream() {
+            clearTimeout(retryTimer);
             if (pc) {
                 endStream('Stream is off', 'Stream stopped. Start it again when ready.');
                 return;
@@ -380,6 +391,7 @@ let pc = null;
                 connection.onconnectionstatechange = () => {
                     if (pc === connection && connection.connectionState === 'failed') {
                         endStream('Connection lost', 'The connection failed. Start the stream to reconnect.');
+                        retryStream();
                     }
                 };
                 dataChannel = connection.createDataChannel('telemetry');
@@ -436,6 +448,7 @@ let pc = null;
             } catch (error) {
                 if (connection && pc !== connection) return;
                 endStream('Stream unavailable', error.message || 'Unable to connect. Try starting the stream again.');
+                if (retryCount) retryStream();
                 console.error('Unable to start WebRTC stream', error);
             }
         }  

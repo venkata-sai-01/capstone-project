@@ -35,3 +35,13 @@ datasets/indian_driving_dataset_idd/IDDDetectionsYOLODataset/*/images/
 datasets/indian_driving_dataset_idd/IDDDetectionsYOLODataset/*/labels/
 datasets/**/*.cache
 output/pdf/*.zip
+
+# Private local state and generated checks
+data/private/
+backups/
+tmp/
+.coverage*
+htmlcov/
+.mypy_cache/
+.vscode/launch.json
+coverage.xml

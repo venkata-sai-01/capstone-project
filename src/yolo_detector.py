@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ class IoUTracker:
         self.max_missed_frames = max_missed_frames
         self.minimum_iou = minimum_iou
         self.next_track_id = 1
+        self.velocity = {}
         self.tracks: dict[int, tuple[np.ndarray, int, int]] = {}
 
     @staticmethod
@@ -36,9 +38,12 @@ class IoUTracker:
 
         matches: list[tuple[float, int, int]] = []
         for detection_index, (box, class_id) in enumerate(zip(boxes, class_ids)):
-            for track_id, (track_box, track_class, _) in self.tracks.items():
+            for track_id, (track_box, track_class, age) in self.tracks.items():
                 if int(class_id) == track_class:
                     overlap = self._iou(box, track_box)
+                    if track_id in self.velocity and age <= 3:
+                        predicted = track_box + age * self.velocity[track_id]
+                        overlap = max(overlap, self._iou(box, predicted) * .95)
                     if overlap >= self.minimum_iou:
                         matches.append((overlap, detection_index, track_id))
 
@@ -49,6 +54,9 @@ class IoUTracker:
             if detection_index in matched_detections or track_id in matched_tracks:
                 continue
             track_ids[detection_index] = track_id
+            old, _, age = self.tracks[track_id]
+            delta = (boxes[detection_index] - old) / age
+            self.velocity[track_id] = np.tile((delta[:2] + delta[2:]) / 2, 2)
             self.tracks[track_id] = (
                 boxes[detection_index].astype(float),
                 int(class_ids[detection_index]),
@@ -70,6 +78,7 @@ class IoUTracker:
             for track_id, track in self.tracks.items()
             if track[2] <= self.max_missed_frames
         }
+        self.velocity = {k: v for k, v in self.velocity.items() if k in self.tracks}
         return track_ids
 
 
@@ -115,9 +124,13 @@ class YOLO26Detector:
         self.tracker = IoUTracker()
         self.scene_model = None
         self.model_class_count = len(self.names)
-        if rickshaw_path and rickshaw_path.is_file() and not any("rickshaw" in n.lower() for n in self.names):
+        if rickshaw_path and rickshaw_path.is_file() and (
+            not any("rickshaw" in n.lower() for n in self.names)
+            or ("autorickshaw" in self.names and os.getenv("TRAFFIC_RICKSHAW_FUSION") == "1")
+        ):
             self.rickshaw_net = cv2.dnn.readNetFromONNX(str(rickshaw_path))
-            self.names.append("autorickshaw")
+            if "autorickshaw" not in self.names:
+                self.names.append("autorickshaw")
 
     def _load_onnx(self, model_path: Path) -> None:
         labels = json.loads(model_path.with_suffix(".labels.json").read_text(encoding="utf-8"))
@@ -222,13 +235,17 @@ class YOLO26Detector:
             boxes = (coordinates - np.array([left, top, left, top], np.float32)) / scale
             return boxes, class_ids[selected], confidences[selected]
 
-        results = self.model.predict(
-            source=region,
-            conf=float(confidence_threshold),
-            imgsz=self.input_height,
-            device=self.device,
-            verbose=False,
-        )
+        options = dict(source=region, conf=float(confidence_threshold), imgsz=self.input_height, verbose=False)
+        try:
+            results = self.model.predict(device=self.device, **options)
+        except RuntimeError as error:
+            if not self.device.startswith("cuda") or "cuda" not in str(error).lower():
+                raise
+            logging.getLogger(__name__).warning("CUDA inference failed. Switching to CPU.")
+            self.device = "cpu"
+            self.model.to("cpu")
+            self.model.predictor = None
+            results = self.model.predict(device="cpu", **options)
         if not results or results[0].boxes is None:
             return np.empty((0, 4)), np.empty(0, dtype=int), np.empty(0)
         detections = results[0].boxes
@@ -296,7 +313,7 @@ class YOLO26Detector:
             extra_boxes, extra_scores = self._rickshaws(frame, max(0.50, confidence_threshold))
             if len(extra_boxes):
                 all_boxes.append(extra_boxes)
-                all_class_ids.append(np.full(len(extra_boxes), len(self.names) - 1, dtype=int))
+                all_class_ids.append(np.full(len(extra_boxes), self.names.index("autorickshaw"), dtype=int))
                 all_confidences.append(extra_scores)
         if all_boxes:
             boxes = np.concatenate(all_boxes)

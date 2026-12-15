@@ -76,6 +76,11 @@ class DriverBeltClassifier:
             return "unknown"
         self.network.setInput(cv2.dnn.blobFromImage(crop, 1 / 255, (224, 224), swapRB=True))
         scores = self.network.forward().reshape(-1)
-        if len(scores) != 2 or not np.all(np.isfinite(scores)) or scores.max() < 0.9:
+        if len(scores) != 2 or not np.all(np.isfinite(scores)):
+            return "unknown"
+        if scores.min() < 0 or scores.max() > 1:
+            weights = np.exp(scores - scores.max())
+            scores = weights / weights.sum()
+        if scores.max() < 0.9 or abs(scores[0] - scores[1]) < .6:
             return "unknown"
         return ("possibly unbelted", "possibly belted")[int(scores.argmax())]
