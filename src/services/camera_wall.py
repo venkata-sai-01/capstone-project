@@ -56,20 +56,23 @@ def load_cameras():
 def preview(frame, findings):
     image = frame.copy()
     items = []
-    for d in findings:
+    objects = []
+    for d in sorted(findings, key=lambda d: not d.scene_object):
+        color = (180, 230, 60) if d.scene_object else (0, 190, 255)
         x, y, r, b = d.box
-        cv2.rectangle(image, (x, y), (r, b), (0, 190, 255), 2)
+        cv2.rectangle(image, (x, y), (r, b), color, 2)
         cv2.putText(
             image,
             d.name,
             (x, max(20, y - 5)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.6,
-            (0, 220, 255),
+            color,
             2,
             cv2.LINE_AA,
         )
-        items.append({"label": d.name, "score": round(d.score, 3), "box": d.box})
+        target = objects if d.scene_object else items
+        target.append({"label": d.name, "score": round(d.score, 3), "box": d.box})
     if image.shape[1] > 800:
         image = cv2.resize(
             image, (800, max(1, round(800 * image.shape[0] / image.shape[1])))
@@ -77,7 +80,7 @@ def preview(frame, findings):
     ok, data = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 78])
     if not ok:
         raise ValueError("JPEG encoding failed")
-    return {"jpeg": base64.b64encode(data).decode("ascii"), "findings": items}
+    return {"jpeg": base64.b64encode(data).decode("ascii"), "findings": items, "objects": objects}
 
 
 @dataclass

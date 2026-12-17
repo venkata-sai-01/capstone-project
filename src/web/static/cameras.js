@@ -20,7 +20,15 @@
             img.alt = 'Sample from ' + camera.name;
             img.src = 'data:image/jpeg;base64,' + camera.jpeg;
             box.append(img);
-            if (!camera.findings.length) box.append(text('p', 'No candidates in this sample'));
+            const counts = new Map();
+            for (const {label} of camera.objects || []) {
+                counts.set(label, (counts.get(label) || 0) + 1);
+            }
+            if (counts.size) {
+                box.append(text('p', Array.from(counts, ([name, count]) => name + ' ? ' + count).join(' ? ')));
+            } else if (!camera.findings.length) {
+                box.append(text('p', 'No detections in this sample'));
+            }
             for (const item of camera.findings) {
                 box.append(text('p', item.label + (item.confirmed ? ' · repeated' : ' · provisional') + ' · score ' + Math.round(item.score * 100) + '%'));
             }

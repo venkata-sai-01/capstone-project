@@ -29,7 +29,7 @@ The [pilot comparison](../reports/weather/comparison.json) includes 128 test ima
 | Car | 43.1% | 46.8% | 74.5% | 71.4% |
 | Motorcycle | 31.1% | 31.4% | 71.1% | 70.8% |
 
-The original 10.2% figure used [192 other evaluation frames](../reports/idd-road-vehicles/README.md). Avoid comparing that number directly to this pilot. The candidate still missed 90 of 106 autorickshaws. [Specialist fusion](../reports/fusion.json) raised recall to 17.9% at 29.2% precision with the original checkpoint. To reproduce that comparison, run `python -m scripts.check_fusion` with the local specialist ONNX model installed. The detector wrapper applies its own suppression and integer box conversion. Enable fusion for an IDD model with `TRAFFIC_RICKSHAW_FUSION=1`. The baseline remains available.
+The original 10.2% figure used [192 other evaluation frames](../reports/idd-road-vehicles/README.md). Avoid comparing that number directly to this pilot. The candidate still missed 90 of 106 autorickshaws. [Specialist fusion](../reports/fusion.json) raised recall to 17.9% at 29.2% precision with the original checkpoint. This historical experiment is no longer enabled in live detection. The baseline remains available.
 
 Use the following commands with the local pilot dataset and trusted checkpoints. Model selections take effect at startup. An explicit `--model` overrides the registry. The registry verifies the saved checksum before loading. The candidate, registry and generated training files remain local.
 

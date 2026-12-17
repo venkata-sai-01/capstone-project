@@ -50,8 +50,10 @@ _load_local_environment()
 
 
 def _default_checkpoint() -> str:
-    if os.path.isfile(DEFAULT_MODEL_PATH):
-        return DEFAULT_MODEL_PATH
+    for name in ("yolo26s.onnx", "yolo26s.pt", "yolo26n.pt", "road-scene.pt"):
+        path = os.path.join(PROJECT_ROOT, "assets", "models", name)
+        if os.path.isfile(path):
+            return path
     return os.path.join(PROJECT_ROOT, "assets", "models", "idd-road-vehicles-yolo26n.pt")
 
 

@@ -17,6 +17,7 @@ class Detection:
     name: str
     box: tuple[int, int, int, int]
     score: float
+    scene_object: bool = False
 
     def contains(self, other, top=0, bottom=1, margin=0):
         x, y, r, b = self.box
@@ -180,12 +181,11 @@ class RoadVision:
             frame,
             imgsz=640,
             conf=0.3,
-            classes=[0, 2, 3, 5, 7, 67],
             device="cpu",
             verbose=False,
         )[0]
         objects = [
-            Detection(pred.names[int(cls)], tuple(map(int, coords)), float(score))
+            Detection(pred.names[int(cls)], tuple(map(int, coords)), float(score), scene_object=True)
             for *coords, score, cls in pred.boxes.data.cpu().tolist()
         ]
         heads = []
@@ -200,4 +200,4 @@ class RoadVision:
                 continue
             text, score = read_plate(self.ocr, frame[y:b, x:r])
             findings.append(Detection(text, plate.box, min(score, plate.score)))
-        return findings
+        return findings + objects

@@ -91,7 +91,7 @@ def test_languages(page):
 
 
 def test_pilot_results(page):
-    page.get_by_text("Vehicle detection pilot results", exact=True).click()
+    page.get_by_text("Historical vehicle detection pilot results", exact=True).click()
     expect(page.locator("#pilotSummary")).to_contain_text("test frames")
     expect(page.locator("#pilotAsk")).to_be_enabled()
     page.locator("#pilotQuestion").fill("Why was this vehicle missed?")

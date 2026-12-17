@@ -34,9 +34,11 @@ The installer checks SHA-256 hashes for [YOLO26n](https://github.com/ultralytics
 
 ## Operator controls
 
-Start the app with the IDD checkpoint and a local video as shown below. Connect with an operator token. The video and training outputs are local files excluded from Git. For a camera use `--source 0`.
+Start with the general detector and connect with an operator token. Use `--source 0` for a webcam or upload a local video.
 
-**All objects** uses the IDD detector and, when installed, the local general detector in `assets/models/yolo26n.pt` or `assets/models/yolo26s.onnx`. The combination supports 84 categories. A fresh checkout with only the included IDD model covers ten classes. Extra vehicle predictions are advisory. The dashboard lists the active classes. Fast mode skips extra crops and enhancement, which can reduce detection of small objects.
+**All objects** is on by default. The general models recognize 80 categories including people, animals, everyday objects, bicycles, cars, motorcycles, buses, trucks, trains, boats and airplanes. The junction camera panel shows counts separately from plate readings and safety alerts. Trains, boats and airplanes are display-only. Detection depends on confidence, visibility and the installed weights. The synthetic demo uses a smaller set of simulated objects.
+
+The dashboard lists active categories. With a custom IDD checkpoint, install the general model using `scripts/install_road_models.py` for broader coverage. Extra vehicles from the secondary model are advisory. Fast mode skips extra crops and enhancement, which can reduce detection of small objects.
 
 **Review cases** opens pending events. Check the evidence, enter a reason and either approve or reject. Approval creates a local demo citation. The demo pipeline sends generated identities only to the sandbox. Keep the demo in sandbox mode. Replay covers up to five seconds on each side of a detection. Local operator footage and correction images are unredacted and stored under `data/operations`. Use only authorized footage.
 
@@ -44,11 +46,11 @@ Start the app with the IDD checkpoint and a local video as shown below. Connect 
 
 ## Final-year BCA demonstration
 
-**Project question.** How reliably can a camera-based detector identify vehicles in mixed Indian traffic, including autorickshaws and motorcycles?
+**Project question.** How reliably can a camera identify vehicles and surrounding objects in mixed traffic?
 
-1. Start the evaluated demo with `.\.venv\Scripts\python.exe -m src.main --model assets/models/idd-road-vehicles-yolo26n.pt --source uploads/videos/42479-431756043_medium.mp4` and open the dashboard URL printed in the terminal. Connect with the local operator token and set **Detection Confidence Threshold** to **40%**.
+1. Run `python -m src.main --source synthetic_sim`, open the dashboard and connect with an operator token. Select **All objects**.
 2. Select a short road video and run detection. Pause on a busy frame. Point out a correct vehicle label and inspect an overlapping or distant vehicle for a missed or incorrect detection. Tracking IDs help follow the same vehicle across frames.
-3. Explain the training experiment. The project starts from pretrained YOLO weights and fine-tunes on the Indian Driving Dataset. Its published split contains 33,569 training images, 4,196 validation images and 4,197 held-out test images.
+3. Explain the historical IDD training experiment. The examples and benchmarks below describe the earlier model with autorickshaw detection enabled. The project starts from pretrained YOLO weights and fine-tunes on the Indian Driving Dataset. Its published split contains 33,569 training images, 4,196 validation images and 4,197 held-out test images.
 4. Show the three frames below in order. Explain how a missed vehicle and a false alarm affect the counts differently.
 
 ### How well did the newer model recognize autorickshaws?
@@ -346,9 +348,10 @@ also affect only this prototype's in-memory simulation.
 
 ## Configure the YOLO26 detector
 
-The traffic pipeline defaults to the bundled COCO-pretrained ONNX model at
-`assets/models/yolo26s.onnx`, so inference does not require PyTorch. Its labels
-are loaded from the matching `yolo26s.labels.json` file. To use the Ultralytics
+With no model override, the traffic pipeline looks in `assets/models` for
+`yolo26s.onnx`, `yolo26s.pt`, `yolo26n.pt` or the installer?s `road-scene.pt`,
+in that order. Only the IDD fallback is included in Git. The ONNX model uses
+the matching `yolo26s.labels.json` file. To use the Ultralytics
 checkpoint instead, install project dependencies and download it to
 `assets/models/yolo26s.pt`:
 
@@ -364,11 +367,8 @@ detector logs a warning and uses that ONNX model instead.
 
 The detector uses CPU inference by default, full-frame plus overlapping crop
 passes for larger frames, class-aware NMS to merge crop results, and the
-project's IoU tracker. All checkpoint classes are retained. The bundled COCO
-weights recognize people, bicycles, motorcycles, cars, trucks and buses.
-The live pipeline also loads a dedicated [auto-rickshaw detector](https://huggingface.co/jashwanthpeddisetty0712/auto-rickshaw-detection-yolov8) from
-`assets/models/autorickshaw.onnx`. On another installation, download the publisher's
-`best.onnx` to that path. The pipeline merges overlapping vehicle predictions before tracking.
+project's IoU tracker. Autorickshaw labels are excluded before tracking,
+including when using older IDD checkpoints. No specialist model is loaded.
 People appear as persons. The supplied weights have no male/female classes.
 
 In Camera calibration, position the two horizontal lines across one road

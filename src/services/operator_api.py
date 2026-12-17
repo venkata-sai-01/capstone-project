@@ -10,6 +10,9 @@ from pydantic import BaseModel, Field
 
 from .operations import ROOT, CLASSES, encoded, jpeg
 
+# Keep existing annotation IDs stable for saved training sets.
+REVIEW_CLASSES = [name for name in CLASSES if name != "autorickshaw"]
+
 
 class Decision(BaseModel):
     action: Literal["approve", "reject"]
@@ -121,7 +124,7 @@ def register(app, engine, quality):
             if len(captures) >= 12:
                 captures.pop(next(iter(captures)))
             captures[key] = photo, detections, camera, frame.shape[:2]
-            return dict(capture=key, image=encoded(photo), detections=detections, classes=CLASSES)
+            return dict(capture=key, image=encoded(photo), detections=detections, classes=REVIEW_CLASSES)
 
     @app.post("/api/operations/corrections")
     def correct(body: Correction):
@@ -134,7 +137,7 @@ def register(app, engine, quality):
             lines = []
             for box in body.boxes:
                 x,y,r,b = box.bbox
-                if not (box.label in CLASSES and 0 <= x < r <= w and 0 <= y < b <= h):
+                if not (box.label in REVIEW_CLASSES and 0 <= x < r <= w and 0 <= y < b <= h):
                     raise HTTPException(422, "Invalid vehicle or box outside the frame")
                 lines.append(f"{CLASSES.index(box.label)} {(x+r)/(2*w)} {(y+b)/(2*h)} {(r-x)/w} {(b-y)/h}")
             out = ops.folder / "corrections"

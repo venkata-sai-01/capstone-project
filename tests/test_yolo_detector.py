@@ -112,7 +112,7 @@ class YOLO26InferenceTests(unittest.TestCase):
 
     def test_decodes_yolo26_logits_and_normalized_boxes(self) -> None:
         detector, _ = self.detector_with_fake_model()
-        detector.names.append("autorickshaw")
+        detector.names.append("bench")
         detector.onnx_net = SimpleNamespace(
             setInput=lambda blob: self.assertEqual(blob.shape, (1, 3, 640, 640)),
             getUnconnectedOutLayersNames=lambda: ("logits", "pred_boxes"),
@@ -138,7 +138,6 @@ class YOLO26InferenceTests(unittest.TestCase):
         detector.input_height = 640
         detector.device = "cpu"
         detector.onnx_net = None
-        detector.rickshaw_net = None
         detector.names = ["car", "person"]
         detector.model_class_count = len(detector.names)
         detector.tracker = IoUTracker()
@@ -180,7 +179,7 @@ class YOLO26InferenceTests(unittest.TestCase):
         self.assertEqual(len(detector.infer(frame,.4)[0]),1)
         self.assertEqual(len(model.calls),2)
 
-    def test_tracks_cycles_rickshaws_and_motorcycles(self) -> None:
+    def test_excludes_auto_rickshaws_before_tracking_without_renumbering(self) -> None:
         detector, model = self.detector_with_fake_model()
         detector.names = ["cycle", "auto-rickshaw", "cycle rickshaw", "motorcycle"]
         model.boxes = FakeBoxes(
@@ -198,10 +197,10 @@ class YOLO26InferenceTests(unittest.TestCase):
             np.zeros((100, 220, 3), dtype=np.uint8), 0.3
         )
 
-        self.assertEqual(len(boxes), 4)
-        self.assertEqual(set(track_ids), {1, 2, 3, 4})
-        self.assertEqual(set(class_ids), {0, 1, 2, 3})
-        np.testing.assert_allclose(confidences, [0.9] * 4)
+        self.assertEqual(len(boxes), 3)
+        self.assertEqual(set(track_ids), {1, 2, 3})
+        self.assertEqual(set(class_ids), {0, 2, 3})
+        np.testing.assert_allclose(confidences, [0.9] * 3)
         self.assertEqual(names, detector.names)
 
     def test_large_frames_use_full_frame_and_overlapping_crop_passes(self) -> None:

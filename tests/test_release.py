@@ -196,7 +196,6 @@ def test_simulator_to_video(local, tmp_path, monkeypatch):
         loaded_path=Path("demo.onnx"),
         names=["car"],
         scene_model=None,
-        rickshaw_net=None,
         device="cpu",
     )
     model.infer.return_value = ([], [], [], [], ["car"])
@@ -527,7 +526,8 @@ def test_road_scan_without_checkpoints():
         slots[0, i, ALPHABET.index(ch)] = 0.97
     vision.ocr.run.return_value = [slots]
     results = vision.scan(np.zeros((640, 640, 3), np.uint8))
-    assert {r.name for r in results} == {"Possible missing helmet", "AP03BK4921"}
+    assert {r.name for r in results if not r.scene_object} == {"Possible missing helmet", "AP03BK4921"}
+    assert {r.name for r in results if r.scene_object} == {"motorcycle", "person"}
 
 
 def test_file_capture_and_upload(local, monkeypatch, tmp_path):

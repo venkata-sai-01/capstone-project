@@ -196,3 +196,35 @@ def test_two_real_model_feeds(monkeypatch, tmp_path):
     finally:
         wall.close()
     assert all(not t.is_alive() for t in wall.threads)
+
+def test_wall_shows_scene_objects_separately_from_alerts(monkeypatch):
+    from src.services import road_vision
+    from src.services.camera_wall import preview
+
+    model = road_vision.RoadVision.__new__(road_vision.RoadVision)
+    model.scene = Mock()
+    model.plate = Mock()
+    result = Mock()
+    result.names = {1: "bicycle", 4: "airplane", 56: "chair"}
+    result.boxes.data.cpu.return_value.tolist.return_value = [
+        [10, 10, 40, 40, 0.8, label] for label in result.names
+    ]
+    model.scene.predict.return_value = [result]
+    monkeypatch.setattr(road_vision, "detect", lambda *args: [])
+    frame = np.zeros((80, 80, 3), np.uint8)
+    sample = preview(frame, model.scan(frame))
+    assert "classes" not in model.scene.predict.call_args.kwargs
+    assert [item["label"] for item in sample["objects"]] == list(result.names.values())
+    assert not sample["findings"]
+
+
+def test_supported_labels_preserve_transport_and_everyday_objects():
+    from src.services.pipeline import APPoliceRadarSafetyEngine
+
+    engine = APPoliceRadarSafetyEngine.__new__(APPoliceRadarSafetyEngine)
+    engine.model = SimpleNamespace(
+        names=["autorickshaw", "bus", "train", "boat", "airplane", "chair", "dog"],
+        scene_model=None,
+    )
+    assert engine.supported_labels(False) == ["airplane", "boat", "bus", "train"]
+    assert engine.supported_labels(True) == ["airplane", "boat", "bus", "chair", "dog", "train"]

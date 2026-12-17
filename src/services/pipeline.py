@@ -20,22 +20,16 @@ import cv2
 import numpy as np
 from aiortc import MediaStreamTrack
 from av import VideoFrame
-if __package__ == "src.services":
-    from src.detection_overlay import detection_color, draw_detection_overlay
-    from src.yolo_detector import YOLO26Detector
-else:
-    from detection_overlay import detection_color, draw_detection_overlay
-    from yolo_detector import YOLO26Detector
 
 
 if __package__ == "src.services":
     from src.config import CSV_LOG_FILE, DATABASE_URL, DEFAULT_MODEL_PATH, EVIDENCE_DIR, MODEL_PATH, _connect_database
     from src.detection_overlay import detection_color, draw_detection_overlay
-    from src.yolo_detector import YOLO26Detector
+    from src.yolo_detector import YOLO26Detector, excluded_label
 else:
     from config import CSV_LOG_FILE, DATABASE_URL, DEFAULT_MODEL_PATH, EVIDENCE_DIR, MODEL_PATH, _connect_database
     from detection_overlay import detection_color, draw_detection_overlay
-    from yolo_detector import YOLO26Detector
+    from yolo_detector import YOLO26Detector, excluded_label
 
 
 from .integrations import (
@@ -52,7 +46,7 @@ class APPoliceRadarSafetyEngine:
 
     VEHICLE_CLASSES = {
         "car": "car",
-        "van": "car", "bicycle": "bicycle", "autorickshaw": "autorickshaw",
+        "van": "car", "bicycle": "bicycle",
         "cycle rickshaw": "rickshaw", "tractor": "tractor", "trailer": "trailer",
         "caravan": "caravan", "vehicle fallback": "vehicle", "scooter": "bike",
         "motorcycle": "bike",
@@ -61,6 +55,7 @@ class APPoliceRadarSafetyEngine:
         "truck": "lorry",
         "lorry": "lorry",
     }
+    NON_ROAD_VEHICLES = {"train", "airplane", "boat"}
     ANIMAL_CLASSES = {
         "bird", "cat", "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe"
     }
@@ -85,15 +80,14 @@ class APPoliceRadarSafetyEngine:
                 pass
         self.fast_mode = os.getenv("TRAFFIC_FAST") == "1"
         self.all_objects = os.getenv("TRAFFIC_ALL_OBJECTS", "1") != "0"
-        self.model = YOLO26Detector(model_path, device=self.device, rickshaw_path=Path(DEFAULT_MODEL_PATH).with_name('autorickshaw.onnx'))
+        self.model = YOLO26Detector(model_path, device=self.device)
         self.model_path = self.model.loaded_path
         general = Path(DEFAULT_MODEL_PATH)
-        compact = general.with_name("yolo26n.pt")
-        if self.model_path.suffix.lower() == ".pt" and compact.is_file():
-            general = compact
+        if self.model_path.suffix.lower() == ".pt" or not general.is_file():
+            general = next((general.with_name(n) for n in ("yolo26n.pt", "road-scene.pt", "yolo26s.pt")
+                            if general.with_name(n).is_file()), general)
         if len(self.model.names) < 80 and general.is_file():
             self.model.add_scene_model(YOLO26Detector(general, device=self.device), self.VEHICLE_CLASSES)
-        self.auxiliary_model = "autorickshaw.onnx" if self.model.rickshaw_net is not None else None
 
         self.belt_classifier = DriverBeltClassifier(Path(DEFAULT_MODEL_PATH).with_name("driver-seatbelt.onnx"))
         self.calibrated_source = None
@@ -152,7 +146,6 @@ class APPoliceRadarSafetyEngine:
             "object_counts": {},
             "detections": [],
             "detection_model": self.model_path.name,
-            "auxiliary_model": self.auxiliary_model,
             "incidents": [],
             "rto_gateway_status": ap_rto_gateway.dispatch_status.replace("_", " ").upper(),
             "recent_violations": [],
@@ -261,16 +254,14 @@ class APPoliceRadarSafetyEngine:
             value = f"class_{class_id}"
         class_name = str(value).strip().lower().replace("_", " ")
         aliases = {"human": "person", "pedestrian": "person", "motorbike": "motorcycle",
-                   "bike": "motorcycle", "cycle": "bicycle", "auto-rickshaw": "autorickshaw",
-                   "auto rickshaw": "autorickshaw", "rickshaw": "autorickshaw", "tuk tuk": "autorickshaw",
-                   "three wheeler": "autorickshaw"}
+                   "bike": "motorcycle", "cycle": "bicycle"}
         return aliases.get(class_name, class_name) or f"class_{class_id}"
 
     @classmethod
     def _object_kind(cls, class_name: str) -> str:
         if class_name in {"person", "rider", "male", "female", "man", "woman"}:
             return "person"
-        if class_name in cls.VEHICLE_CLASSES:
+        if class_name in cls.VEHICLE_CLASSES or class_name in cls.NON_ROAD_VEHICLES:
             return "vehicle"
         if class_name in cls.ANIMAL_CLASSES:
             return "animal"
@@ -549,10 +540,11 @@ class APPoliceRadarSafetyEngine:
                 lane_assignments[t_id] = lane_num
                 obj_name = self._class_name(c_id, model_names)
                 obj_kind = self._object_kind(obj_name)
-                if has_source and c_id >= len(self.model.names) and obj_kind == "vehicle":
-                    obj_kind = "advisory"
                 if not all_objects and obj_kind != "vehicle":
                     continue
+                if obj_kind == "vehicle" and (obj_name in self.NON_ROAD_VEHICLES or
+                                              (has_source and c_id >= len(self.model.names))):
+                    obj_kind = "advisory"
                 score = float(max(0.0, min(1.0, confidence)))
                 object_counts[obj_name] = object_counts.get(obj_name, 0) + 1
                 detections.append({
@@ -753,7 +745,6 @@ class APPoliceRadarSafetyEngine:
                     "travel_direction": direction,
                     "driver_side": driver_side,
                     "detection_model": self.model_path.name,
-                    "auxiliary_model": self.auxiliary_model,
                     "scene_model": (self.model.scene_model.loaded_path.name
                                     if all_objects and has_source and self.model.scene_model else None),
                     "all_objects": all_objects,
@@ -784,7 +775,8 @@ class APPoliceRadarSafetyEngine:
     def supported_labels(self, all_objects):
         names = self.model.scene_names if all_objects and self.model.scene_model else self.model.names
         labels = {self._class_name(i, names) for i in range(len(names))}
-        return sorted(label for label in labels if all_objects or self._object_kind(label) == "vehicle")
+        return sorted(label for label in labels if not excluded_label(label)
+                      and (all_objects or self._object_kind(label) == "vehicle"))
 
     def latest_vehicle_count(self) -> Optional[int]:
         with self.lock:
