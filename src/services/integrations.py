@@ -1,5 +1,6 @@
 import asyncio
 from .delivery import Outbox
+from .visibility import EnvironmentalAdaptivityEngine, DynamicROIMasker, fit_frame
 import hashlib
 import hmac
 import json
@@ -219,55 +220,6 @@ class CitizenSafetyReport(TypedDict):
     contact_phone: Optional[str]
     status: str
     media_path: Optional[str]
-
-
-# ===========================================================================
-# 3. Environmental Adaptivity & Dynamic ROI Masker
-# ===========================================================================
-
-class EnvironmentalAdaptivityEngine:
-    """Applies CLAHE and Gamma correction to normalize extreme glare, rain, and nighttime shadows."""
-
-    def __init__(self, clip_limit: float = 2.0, tile_grid_size: Tuple[int, int] = (8, 8)):
-        self.clahe = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=tile_grid_size)
-
-    def enhance_frame(self, bgr_frame: np.ndarray, apply_clahe: bool = True, gamma: float = 1.1) -> np.ndarray:
-        if not apply_clahe and abs(gamma - 1.0) < 0.01:
-            return bgr_frame
-
-        inv_gamma = 1.0 / max(0.1, gamma)
-        table = np.array([((i / 255.0) ** inv_gamma) * 255 for i in range(256)], dtype=np.uint8)
-        gamma_corrected = cv2.LUT(bgr_frame, table)
-
-        if not apply_clahe:
-            return gamma_corrected
-
-        lab = cv2.cvtColor(gamma_corrected, cv2.COLOR_BGR2LAB)
-        l_channel, a_channel, b_channel = cv2.split(lab)
-        l_clahe = self.clahe.apply(l_channel)
-        lab_enhanced = cv2.merge((l_clahe, a_channel, b_channel))
-        return cv2.cvtColor(lab_enhanced, cv2.COLOR_LAB2BGR)
-
-
-class DynamicROIMasker:
-    """Bitwise mask operator to ignore non-corridor regions (trees, sky, sidewalks)."""
-
-    def __init__(self, width: int = 1280, height: int = 720):
-        self.width = width
-        self.height = height
-        self.polygon_roi: Optional[np.ndarray] = None
-        self.mask: np.ndarray = np.full((height, width), 255, dtype=np.uint8)
-
-    def set_roi_polygon(self, points: List[Tuple[int, int]]):
-        poly = np.array(points, dtype=np.int32)
-        self.polygon_roi = poly
-        self.mask = np.zeros((self.height, self.width), dtype=np.uint8)
-        cv2.fillPoly(self.mask, [poly], (255,))
-
-    def apply(self, frame: np.ndarray) -> np.ndarray:
-        if self.polygon_roi is None:
-            return frame
-        return cv2.bitwise_and(frame, frame, mask=self.mask)
 
 
 # ===========================================================================
@@ -1316,14 +1268,7 @@ class DynamicTrafficGrabber:
                     time.sleep(0.02)
                     continue
                 self.watchdog.ping()
-                if frame.shape[:2] != (self.height, self.width):
-                    height, width = frame.shape[:2]
-                    scale = min(self.width / width, self.height / height)
-                    image = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))))
-                    top = (self.height - image.shape[0]) // 2
-                    left = (self.width - image.shape[1]) // 2
-                    frame = cv2.copyMakeBorder(image, top, self.height - image.shape[0] - top,
-                                               left, self.width - image.shape[1] - left, cv2.BORDER_CONSTANT)
+                frame, _, _ = fit_frame(frame, self.width, self.height)
             else:
                 frame = np.zeros((self.height, self.width, 3), dtype=np.uint8)
                 frame[:] = (25, 28, 33)

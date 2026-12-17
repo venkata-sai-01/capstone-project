@@ -73,7 +73,7 @@
                 <div id="eta"></div>
                 <div class="oprow">
                     <button id="objectMode" aria-pressed="true" aria-label="All objects">All objects</button>
-                    <button id="fastMode" aria-pressed="false" title="Single pass without enhancement">Fast mode</button>
+                    <button id="fastMode" aria-pressed="false" title="Use a single 640-pixel pass. Turn off for finer detail and visibility correction.">Fast mode</button>
                     <button id="openReview" data-i="Review cases">Review cases</button><span id="pending"></span>
                     <button id="openCorrection" data-i="Correct detections">Correct detections</button>
                     <button id="openAnalytics" data-i="Analytics &amp; reports">Analytics &amp; reports</button>
@@ -218,6 +218,7 @@
                 <div class="status-badge" id="rtoStatusText" role="status">e-Challan: sandbox simulation; no government connection</div>
                 <label class="upload-box" for="videoFileInput">
                     <span id="uploadStatusText" role="status" aria-live="polite">Choose a video file (MP4, AVI, MOV, or MKV)</span>
+                    <small>Inactive uploads expire after 7 days by default. Saved evidence is managed separately.</small>
                     <input type="file" id="videoFileInput" accept=".mp4,.avi,.mov,.mkv,video/mp4,video/x-msvideo,video/quicktime,video/x-matroska" onchange="uploadVideoFile()">
                 </label>
                 <div class="action-row">  
@@ -276,10 +277,11 @@
                 <label for="dividerX">Road divider in split-direction view (x pixels)</label>
                 <input id="dividerX" type="number" min="1" max="1279" value="640" onchange="pushSettings()">
                 <label for="driverSide">Driver position in a front-facing view</label>
+                <p>Seatbelt estimates are experimental. The classifier missed 32 of 34 unbelted examples in a small external test. Verify visually.</p>
                 <select id="driverSide" onchange="pushSettings()"><option value="off">Unknown / mixed views</option><option value="left">Image left</option><option value="right">Image right</option></select>
                 <div class="control-row">
-                    <label for="confRange">Detection Confidence Threshold <span id="confLabel">40%</span></label>
-                    <input type="range" id="confRange" min="15" max="85" step="5" value="40" oninput="pushSettings()">
+                    <label for="confRange">Detection Confidence Threshold <span id="confLabel">25%</span></label>
+                    <input type="range" id="confRange" min="15" max="85" step="5" value="25" oninput="pushSettings()">
                 </div>
                 <div class="control-row">  
                     <label for="limitRange">Speed Limit <span id="limitLabel">60 km/h</span></label>

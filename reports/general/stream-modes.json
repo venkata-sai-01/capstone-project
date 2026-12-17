@@ -1,0 +1,20 @@
+[
+  {
+    "fast": false,
+    "frames": 100,
+    "seconds": 23.87,
+    "fps": 4.19,
+    "device": "cpu",
+    "model": "yolo26s.pt",
+    "confidence": 0.25
+  },
+  {
+    "fast": true,
+    "frames": 100,
+    "seconds": 8.06,
+    "fps": 12.41,
+    "device": "cpu",
+    "model": "yolo26s.pt",
+    "confidence": 0.25
+  }
+]

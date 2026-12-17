@@ -1,0 +1,90 @@
+{
+  "rainy": {
+    "ids": [
+      "02c2c31c-d030d8b6",
+      "02d478d1-0328a5bf",
+      "02d478d1-42ca3cfb",
+      "02d478d1-5ffc4cb0",
+      "02d478d1-84df3ff0",
+      "02d478d1-937f841f",
+      "02d478d1-94733b99",
+      "02d478d1-9774e131",
+      "02d478d1-9ce5120d",
+      "02d478d1-e5ed0eb1",
+      "02d478d1-e6811391",
+      "02d91e68-dffa6840",
+      "02ef72c1-e5409f23",
+      "02f767b2-c435cd50",
+      "030a6a6c-fca2979d",
+      "03112119-0aafd3ad",
+      "03112119-a36f2a78",
+      "03112119-f1d28776",
+      "03112119-f95037cc",
+      "0315121e-d61f498f",
+      "031637c4-b28f871a",
+      "0328e9e5-03177fd8",
+      "03370efc-c690f4d8",
+      "034ba984-81e22d48"
+    ],
+    "baseline": {
+      "labeled": 256,
+      "predicted": 131,
+      "matched": 111,
+      "precision": 0.8473,
+      "recall": 0.4336,
+      "f1": 0.5736
+    },
+    "detail": {
+      "labeled": 256,
+      "predicted": 163,
+      "matched": 127,
+      "precision": 0.7791,
+      "recall": 0.4961,
+      "f1": 0.6062
+    }
+  },
+  "clear_night": {
+    "ids": [
+      "02b7b9ee-7d7a2e00",
+      "02bb67ae-0a494249",
+      "02bb67ae-7627384f",
+      "02bb67ae-8c3d61f8",
+      "02c14339-b5be3a6c",
+      "02cb294e-e4cabcb7",
+      "02cc2722-171d6b7f",
+      "02cc2722-4d53046c",
+      "02cc9ceb-4c3f4418",
+      "02ce41e9-147b2dd1",
+      "02cfe806-1b386c8a",
+      "02cfe806-9f5dfc26",
+      "02d0d9bb-3b80d771",
+      "02d338b7-6f55a2d8",
+      "02d3b618-93ba27d9",
+      "02d478d1-23e4ee82",
+      "02d478d1-cfb83eb8",
+      "02d5e1be-0fcb6604",
+      "02d5e1be-1ff6d3ee",
+      "02d5e1be-3827db43",
+      "02d5e1be-66fb59af",
+      "02d5e1be-7ec9c0bd",
+      "02d5e1be-873d31be",
+      "02d5e1be-98109303"
+    ],
+    "baseline": {
+      "labeled": 280,
+      "predicted": 99,
+      "matched": 77,
+      "precision": 0.7778,
+      "recall": 0.275,
+      "f1": 0.4063
+    },
+    "detail": {
+      "labeled": 280,
+      "predicted": 153,
+      "matched": 103,
+      "precision": 0.6732,
+      "recall": 0.3679,
+      "f1": 0.4758
+    }
+  }
+}

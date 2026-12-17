@@ -4,6 +4,17 @@
 
 ![Local dashboard using synthetic data](docs/dashboard.png)
 
+## Camera modes and evaluation
+
+The primary camera uses **Fast mode** for a live feed and **Detailed mode** for recorded files. Use the Fast mode button to override this for the session. Set `TRAFFIC_FAST=1` or `0` to start in a fixed mode, or use `auto` for source-based selection.
+
+* Fast mode runs a single 640-pixel pass. Use it when keeping up with movement matters most. Small and distant vehicles are easier to miss.
+* Detailed mode uses a 1280-pixel pass for general PyTorch models in well-lit scenes. Dim scenes use contrast correction and overlapping crops. Fixed-size ONNX and specialist models retain the crop path. Select this mode for night review.
+* The default confidence cutoff is 25%. Vehicles below 40% remain visible and counted but do not contribute new speed observations or incident boxes. A lower cutoff can introduce false detections. Review all flags visually.
+* [Measured results and reproduction steps](reports/general/README.md) cover the current general model. The older IDD experiments below use different weights.
+
+New dashboard videos use the reserved filename prefix `traffic-` and expire seven days after upload by default. Set `TRAFFIC_VIDEO_RETENTION_DAYS` to a positive whole number or use `0` to disable cleanup. The server checks at startup and every 30 minutes. It skips the active input, configured secondary camera files, symlinks, older unprefixed uploads and manually named footage. Invalid camera configuration pauses expiry. Evidence, appeals, correction images and backups have separate storage and are outside this cleanup.
+
 ## Junction cameras and plate recognition
 
 For a fresh checkout, install the project dependencies and four additional model files, then start the local dashboard.
@@ -83,7 +94,7 @@ The 48 validation frames contained 15 labeled autorickshaws. Each row uses the s
 
 We selected **0.40** by the highest validation F1 score, which balances precision and recall. Lowering the cutoff recovered no additional labeled autorickshaws on validation. On the 128 held-out pilot frames, 0.40 found **5 of 106**, missed **101**, and produced **7 false alarms**. Compared with 0.25, the higher cutoff avoided eight false alarms and lost three correct detections. The small validation sample limits how confidently we can apply this choice to other roads. [Counts, checkpoint checksum and frame IDs](reports/idd-road-vehicles/confidence-check.json)
 
-The automated tests check software behavior. Detector accuracy requires predictions compared with human-labeled objects. Helmet and seatbelt detection each need their own labeled evaluation data.
+The automated tests check software behavior. Detector accuracy requires predictions compared with human-labeled objects. See the [preliminary helmet and belt checks](reports/general/README.md) for separate results.
 
 ### Live demo timing
 
@@ -365,8 +376,7 @@ checkpoint or compatible `.onnx` export. If PyTorch cannot load a configured
 `.pt` checkpoint and a sibling `.onnx` model with its labels file exists, the
 detector logs a warning and uses that ONNX model instead.
 
-The detector uses CPU inference by default, full-frame plus overlapping crop
-passes for larger frames, class-aware NMS to merge crop results, and the
+The detector uses the selected camera mode, class-aware NMS to merge crop results, and the
 project's IoU tracker. Autorickshaw labels are excluded before tracking,
 including when using older IDD checkpoints. No specialist model is loaded.
 People appear as persons. The supplied weights have no male/female classes.

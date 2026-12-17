@@ -246,6 +246,14 @@ def test_simulator_to_video(local, tmp_path, monkeypatch):
     assert engine.latest_vehicle_count() == 1
     assert engine.telemetry["speed_calibrated"]
     assert asyncio.run(track.recv()).height == 720
+    model.infer.return_value = (
+        np.array([[100, 100, 250, 270]]), np.array([9]), np.array([0]), np.array([0.32]), ["car"]
+    )
+    engine.update_params(conf=.25)
+    process((packet[0], 11, grabber.source_version, True))
+    assert engine.latest_vehicle_count() == 1
+    assert 9 not in engine.passages
+    assert 9 not in engine.trajectories
     engine.stop()
 
 

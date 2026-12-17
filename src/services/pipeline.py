@@ -78,7 +78,8 @@ class APPoliceRadarSafetyEngine:
                     self.device = "cuda:0"
             except (ImportError, OSError, RuntimeError):
                 pass
-        self.fast_mode = os.getenv("TRAFFIC_FAST") == "1"
+        preference = os.getenv("TRAFFIC_FAST", "auto")
+        self._fast_override = None if preference == "auto" else preference == "1"
         self.all_objects = os.getenv("TRAFFIC_ALL_OBJECTS", "1") != "0"
         self.model = YOLO26Detector(model_path, device=self.device)
         self.model_path = self.model.loaded_path
@@ -99,7 +100,7 @@ class APPoliceRadarSafetyEngine:
         self.adaptivity_engine = EnvironmentalAdaptivityEngine()
         self.roi_masker = DynamicROIMasker(width=1280, height=720)
 
-        self.conf_threshold: float = 0.40
+        self.conf_threshold: float = 0.25
         self.speed_limit_kmh: float = 60.0
         self.calibration_distance_m: float = 20.0
 
@@ -401,6 +402,16 @@ class APPoliceRadarSafetyEngine:
                 self.violation_events.pop(0)
         return challan_no
 
+    @property
+    def fast_mode(self):
+        if self._fast_override is not None:
+            return self._fast_override
+        return self.grabber.has_source and not getattr(self.grabber, "duration", None)
+
+    @fast_mode.setter
+    def fast_mode(self, enabled):
+        self._fast_override = enabled
+
     def _inference_worker(self):
         fps_tracker = 0
         last_time = time.perf_counter()
@@ -424,7 +435,7 @@ class APPoliceRadarSafetyEngine:
                     if dispatch_status == "sandbox_simulation"
                     else f"External successes: {ap_rto_gateway.total_dispatched}"
                 )
-                self.model.full_frame_only = self.fast_mode
+                fast = self.fast_mode
                 all_objects = self.all_objects
                 conf = self.conf_threshold
                 speed_limit = self.speed_limit_kmh
@@ -441,7 +452,7 @@ class APPoliceRadarSafetyEngine:
             self.review_packet = Packet(raw_bgr, time.monotonic(), version, driver_side) if has_source else None
             self.operations.observe(raw_bgr, current_time, version, has_source, self.grabber.src,
                                     getattr(self.grabber, "duration", None), self.telemetry["fps"])
-            settings = (version, self.model.full_frame_only, l1_y, l2_y, distance_m, calibrated, direction, driver_side, divider_x)
+            settings = (version, fast, all_objects, conf, l1_y, l2_y, distance_m, calibrated, direction, driver_side, divider_x)
             if settings != previous_settings or (previous_time is not None and current_time < previous_time):
                 belt_history.clear()
                 self.passages.clear()
@@ -454,8 +465,10 @@ class APPoliceRadarSafetyEngine:
             weather_stats = weather_engine.analyze_frame_visibility(raw_bgr)
             evpp_status = evpp_engine.evaluate_cycle()
 
-            enhanced_bgr = (raw_bgr if self.model.full_frame_only else
-                            self.adaptivity_engine.enhance_frame(raw_bgr, apply_clahe=True, gamma=1.05))
+            # General PyTorch weights support a native-resolution pass. Fixed-shape
+            # exports and specialist checkpoints retain overlapping tiles in detail mode.
+            native = self.model_path.suffix.lower() == ".pt" and len(self.model.names) >= 80
+            enhanced_bgr = self.adaptivity_engine.prepare(raw_bgr, self.model, fast or not has_source, native)
             masked_input = self.roi_masker.apply(enhanced_bgr)
 
             boxes, track_ids, class_ids, confidences, model_names = self.model.infer(
@@ -590,6 +603,13 @@ class APPoliceRadarSafetyEngine:
                     continue
 
                 active_count += 1
+                # Keep newly visible, low-confidence vehicles out of speed and incident decisions.
+                if score < 0.40:
+                    draw_detection_overlay(
+                        annotated_frame, (x1, y1, x2, y2), f"{obj_name.title()} {score:.2f}",
+                        obj_name, f"Track #{t_id} | Low confidence",
+                    )
+                    continue
                 v_name = self.VEHICLE_CLASSES[obj_name]
                 vehicle_types[t_id] = v_name
                 plate = self._get_or_create_plate(t_id, v_name)
@@ -726,6 +746,8 @@ class APPoliceRadarSafetyEngine:
                 self.telemetry = {
                     "fps": current_fps,
                     "inference_ms": round(t_infer, 1),
+                    "fast_mode": fast,
+                    "detector_size": self.model.input_height,
                     "speed_limit": speed_limit,
                     "line1_y": l1_y,
                     "line2_y": l2_y,

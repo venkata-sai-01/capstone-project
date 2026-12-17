@@ -71,8 +71,11 @@ class DriverBeltClassifier:
         if len(candidates) != 1:
             return "unknown"
         left, top, right, bottom = candidates[0]
-        crop = frame[top:bottom, left:right]
-        if crop.size == 0 or cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).std() < 15:
+        return self.classify_crop(frame[top:bottom, left:right])
+
+    def classify_crop(self, crop):
+        """Classify a reviewed driver region independently of localization."""
+        if self.network is None or crop.size == 0 or cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY).std() < 15:
             return "unknown"
         self.network.setInput(cv2.dnn.blobFromImage(crop, 1 / 255, (224, 224), swapRB=True))
         scores = self.network.forward().reshape(-1)

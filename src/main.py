@@ -5,8 +5,10 @@ from collections import OrderedDict
 
 if __package__:
     from src.services import accounts
+    from src.services.uploads import _stored_upload, expire_videos
 else:
     from services import accounts
+    from services.uploads import _stored_upload, expire_videos
 import asyncio
 import csv
 import hashlib
@@ -23,7 +25,7 @@ import time
 import uuid
 import math
 from collections import deque
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager
 from contextlib import closing
 from datetime import datetime
 from fractions import Fraction
@@ -197,12 +199,15 @@ async def lifespan(_app: FastAPI):
     async def generate_reports():
         while True:
             try:
+                await asyncio.to_thread(expire_videos, VIDEO_UPLOAD_DIR, grabber, engine.camera_wall)
+            except Exception:
+                logging.exception("Video cleanup failed")
+            try:
                 await asyncio.to_thread(engine.operations.scheduled_reports)
                 if os.getenv("TRAFFIC_DAILY_BACKUP") == "1":
                     from scripts.maintenance import backup_if_due
                     await asyncio.to_thread(backup_if_due)
             except Exception:
-                import logging
                 logging.exception("Period report generation failed")
             await asyncio.sleep(1800)
 
@@ -698,26 +703,6 @@ async def api_vahan_lookup(query: str):
     return JSONResponse({"status": "found" if records else "not_found", "results": records})
 
 
-@contextmanager
-def _stored_upload(file: UploadFile, path: str, limit: int, label: str):
-    # Only remove files created by this request, including on validation failure.
-    destination = open(path, "xb")
-    try:
-        with destination:
-            total = 0
-            while chunk := file.file.read(1024 * 1024):
-                total += len(chunk)
-                if total > limit:
-                    raise HTTPException(413, f"{label} uploads are limited to {limit // (1024 * 1024)} MB.")
-                destination.write(chunk)
-            if not total:
-                raise HTTPException(400, f"The uploaded {label.lower()} is empty.")
-        yield
-    except Exception:
-        os.remove(path)
-        raise
-
-
 @app.post("/api/upload_video")
 def api_upload_video(file: UploadFile):
     extension = os.path.splitext(file.filename or "")[1].lower()
@@ -727,7 +712,7 @@ def api_upload_video(file: UploadFile):
     if content_type and content_type not in ALLOWED_VIDEO_CONTENT_TYPES:
         raise HTTPException(status_code=415, detail="The uploaded file must have a supported video content type.")
 
-    file_name = f"{uuid.uuid4().hex}{extension}"
+    file_name = f"traffic-{uuid.uuid4().hex}{extension}"
     file_location = os.path.join(VIDEO_UPLOAD_DIR, file_name)
     with _stored_upload(file, file_location, MAX_VIDEO_UPLOAD_BYTES, "Video"):
         capture = cv2.VideoCapture(file_location)
